@@ -10,3 +10,5 @@
 !/vendor/
 !/dashboard/
 !/screenshots/
+!/.makefun/
+!/.makefun/owner.json
