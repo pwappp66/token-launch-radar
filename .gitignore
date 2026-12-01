@@ -1,0 +1,12 @@
+# Allow-list, anchored to the repository root. Everything at the top level is
+# ignored first, then only the entry's own paths are let back in, so no scratch
+# file, kit copy, build output or key material can ever be committed.
+/*
+!/.gitignore
+!/main.ts
+!/README.md
+!/LICENSE
+!/lib/
+!/vendor/
+!/dashboard/
+!/screenshots/
