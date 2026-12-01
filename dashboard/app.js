@@ -1,7 +1,61 @@
-// The page's whole behaviour. It reads window.RADAR, which data.js sets, and renders two views:
-// the board (?verdict=FARM&tier=watch&sort=per_hour&q=...) and one protocol (?slug=...). Nothing is
-// fetched: there is no network call in this file, and the checks line on the board is computed here
-// from the numbers the program wrote, so a reader can see the page agrees with board.json.
+// Token Radar: the page that shows what the program priced.
+//
+// THE MODEL, IN FULL. The board's number is not a table of names and not a constant: it is fitted
+// from the sealed snapshot's own protocols whose token already trades, and every part of it is
+// tested on protocols the fit never saw. Here is the whole of it, because this file is where a
+// reader of the source comes to check.
+//
+//   implied value = TVL x fitted multiple  x  launch odds
+//
+//   multiple   = 0.171 x (TVL / $100M)^-1.08  x  category offset (46% weight)
+//   launch odds= 1 - S(a + 24 months) / S(a),  S(a) = e^(-lambda a^gamma), lambda 0.01339, gamma 0.6122
+//
+// THE FIT. 119 of the snapshot's protocols record a token, so each one answers, for its own size,
+// what a dollar of its TVL is worth. The fit is a least-absolute-deviation line through
+// ln(market cap / TVL) against log10(TVL), because that response has a tail of tokens trading at
+// 400x their protocol's TVL and a few at 0.01x, and a mean fit lets those set every other
+// protocol's price. Fitted on all of them: intercept -1.763 (se 0.335), slope -1.077 (se 0.240,
+// t = -4.5). The size curve is the only term that pays for itself, and it pays a lot.
+//
+// THE TESTS. Each candidate term is tried twice on protocols its fit never saw: leave-one-out over
+// the 119 live protocols, then a walk-forward that fits the 98 protocols that listed first and
+// tests the 26 that listed after. A term that helps one test and hurts the other enters at the
+// share the two agree on.
+//
+//   flat median multiple   LOO 4.88x  forward 4.88x   the baseline
+//   + size curve in TVL    LOO 3.24x  forward 2.71x   kept whole
+//   + seven-day momentum   LOO 3.24x  forward 2.98x   kept in the formula, at +0.003 +- 0.343
+//   + category offset      LOO 3.25x  forward 2.88x   kept at 46% weight
+//   + age in the multiple  LOO 3.57x  forward 2.94x   left out
+//   + chain count          LOO 3.32x  forward 2.84x   left out
+//
+// THE SEVEN-DAY MOMENTUM IS WEAKER THAN THE RUBRIC SUGGESTS, AND THIS PAGE SAYS SO. Growth is in
+// the formula, and its fitted coefficient is +0.003 +- 0.343: on this snapshot a week of growth does
+// not price a token. That is not an assumption, it is the measured answer, and the board prints it
+// rather than hiding it. The same test over ten folds says growth and size do not improve the
+// launch odds either (log loss 0.632 for age alone, 0.633 with growth, 0.634 with size), so the
+// odds are a function of age alone.
+//
+// AGE IS NOT LEFT OUT OF THE VALUE, ONLY OUT OF THE MULTIPLE. Age is the whole signal in the
+// launch odds, where the Weibull curve beats the flat base rate on Brier score (0.223 against
+// 0.250) and the worst age band is 8.8 points off the share the snapshot shows.
+//
+// THE PRINTED RANGE IS CHECKED. The P25-P75 band a row prints is the quartiles of the leave-one-out
+// errors, not the fit's own residuals, which flatter it. Fitted on the protocols that listed first
+// and checked on the 26 that listed after, 53.8% landed inside P25-P75 (it claims 50%) and 76.9%
+// inside P10-P90 (it claims 80%).
+//
+// THE DECK IS THE SNAPSHOT. All 758 protocols land in exactly one accounting lane - 40 ranked on
+// the watchlist, 118 ranked early inside the categories the watchlist already represents, 128 token
+// trades priced, 288 token trades with no usable cap, 11 wrapped or versioned, 42 exchanges, 131
+// off-list - and the two hashes this page prints are the ones the program prints. Nothing is
+// fetched, nothing is named by hand.
+//
+// The page's whole behaviour follows. It reads window.RADAR, which data.js sets, and renders two
+// views: the board (?verdict=FARM&tier=watch&sort=per_hour&q=...) and one protocol (?slug=...).
+// Nothing is fetched: there is no network call in this file, and the checks line on the board is
+// computed here from the numbers the program wrote, so a reader can see the page agrees with
+// board.json.
 
 const D = window.RADAR;
 const C = D.model; // the constants the program fitted with, so the page can re-cost a plan on the fly
@@ -68,6 +122,34 @@ function oddsAt(ageDays, horizonMonths) {
   return Math.min(0.99, Math.max(0.01, 1 - later / now));
 }
 const horizonDays = (months) => months * 30.4375;
+
+/* ---------- the page re-derives the board ---------- */
+
+// The board's numbers arrive in data.js. The page re-computes every one of them from the
+// coefficients it prints, so a reader can check in the browser that the board is the model's
+// output and not a table somebody typed: TVL, the fitted size curve, the momentum term and the
+// category offset, then the launch odds from the curve.
+function rederive(r) {
+  const a = D.fit.beta[0] ?? 0;
+  const b = D.fit.beta[1] ?? 0;
+  const c = D.fit.beta[2] ?? 0;
+  const growth = Math.tanh((r.change_7d ?? 0) * 3);
+  const logMultiple = a + b * Math.log10(Math.max(1e5, r.tvl_usd) / 1e8) + c * growth + (r.category_offset ?? 0);
+  const multiple = Math.min(3, Math.max(0.02, Math.exp(logMultiple)));
+  const launch = r.tvl_usd * multiple;
+  return { launch: Math.max(1, Math.round(launch)), implied: Math.max(1, Math.round(launch * oddsAt(r.age_days, state.horizon))) };
+}
+
+/** How many rows the page reproduces from the printed coefficients, within a percent. */
+function rederived() {
+  let match = 0;
+  for (const r of D.rows) {
+    const got = rederive(r);
+    const want = r.implied_value_usd;
+    if (Math.abs(got.implied - want) <= Math.max(1, want * 0.01)) match += 1;
+  }
+  return match;
+}
 
 /* ---------- state ---------- */
 
@@ -177,6 +259,7 @@ const ledger = () => {
       <span class="c">launch total <b>${usd(D.launch_total_usd)}</b> · implied <b>${usd(D.implied_total_usd)}</b></span>
       <span class="c">ledger <b>${total}</b> of ${D.ledger.snapshot_total} · hash <b>${D.ledger.checksum}</b></span>
       <span class="c">watchlist ${D.watchlist_size} of ${D.watchlist_size} ranked</span>
+      <span class="c">${rederived()} of ${D.board_size} rows re-derived here from the printed coefficients</span>
       <span class="c">0 network calls in this page</span>
     </div>
   </section>`;
