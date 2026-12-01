@@ -6,7 +6,7 @@
 
 Reads a sealed snapshot of every protocol DefiLlama tracks, prices the ones whose token does not exist yet
 off what the snapshot's own live-token protocols trade at, ranks them, and hands back a dashboard a
-farmer can act on: every protocol gets a seven-step farm plan with what each step costs and how long it
+farmer can act on: every protocol gets a ten-step farm plan with what each step costs and how long it
 takes.
 
 ## Run it
@@ -61,7 +61,9 @@ protocols land in exactly one accounting lane, and the page prints the same two 
 `dashboard/` is a static page: no framework, no network, no font file. It reads `data.js`, written beside
 it by `main.ts`. Sortable columns, category and chain facets, a search, live controls for the plan size,
 the drop share and the odds horizon, CSV and JSON export, and a detail view that traces one protocol's
-number factor by factor and then costs its farm plan.
+number factor by factor, sets the plan against its benchmarks, and puts the nearest protocols whose
+token already trades beside it: their real multiple, and what the model says that multiple should be
+with each of them held out of its own fit.
 
 Node 22, standard library only. `MAKEFUN_OUTPUT_DIR` stands in for `/output` outside the grader.
 

@@ -208,9 +208,13 @@ table.grid td .v { font-family: var(--mono); }
   grid-template-columns: 26px minmax(150px, 1.35fr) 66px 46px 48px 60px 76px 82px 70px 44px;
   gap: 5px; align-items: center; padding: 0 9px;
 }
-@media (min-width: 1140px) {
-  .head, .row { grid-template-columns: 30px minmax(170px, 1.6fr) 76px 52px 56px 70px 80px 86px 104px 74px 46px; }
+@media (min-width: 1000px) {
+  .head, .row { grid-template-columns: 24px minmax(130px, 1.4fr) 58px 40px 42px 52px 62px 72px 86px 60px 40px; gap: 4px; }
   .c-band { display: block !important; }
+  .c-band { white-space: nowrap; }
+}
+@media (min-width: 1240px) {
+  .head, .row { grid-template-columns: 28px minmax(170px, 1.6fr) 72px 50px 52px 64px 74px 82px 96px 72px 44px; gap: 5px; }
 }
 .c-band { display: none; }
 .head {
@@ -332,4 +336,16 @@ table.grid td .v { font-family: var(--mono); }
   .lanes { grid-template-columns: repeat(2, 1fr); }
   .head, .row { grid-template-columns: 28px minmax(120px, 1.6fr) 62px 60px 70px 60px 42px; }
   .c-age, .c-band, .c-launch, .c-tvl { display: none; }
+}
+
+/* ---------- the priced peers ---------- */
+.grid.peers td.on { color: var(--up); }
+.grid.peers td.low { color: var(--accent); }
+.grid.peers td.high { color: var(--down); }
+.grid.peers td.faint { color: var(--faint); }
+
+.step .t .tag {
+  font-family: var(--mono); font-size: 8.5px; letter-spacing: 0.08em; color: var(--accent);
+  border: 1px solid var(--accent-dim); border-radius: 2px; padding: 0 4px; margin-right: 7px;
+  display: inline-block; vertical-align: 1px;
 }

@@ -278,6 +278,8 @@ export interface Ledger {
 
 /** A farm step: the action, what it costs, and how long it takes. */
 export interface FarmStep {
+  /** What kind of step this is: SETUP, FUND, RISK, CORE, WATCH, EXIT and so on. */
+  tag: string;
   text: string;
   cost: string;
   time: string;
@@ -292,6 +294,15 @@ export interface Economics {
   gross_usd: number;
   fees_usd: number;
   net_usd: number;
+  /**
+   * The net if the token appears: the board's own odds say it appears this often, so the expected
+   * value of the plan is this much, not the whole drop.
+   */
+  expected_net_usd: number;
+  /** The drop share at which the fees are exactly covered: below it the plan loses money. */
+  breakeven_drop_share: number;
+  /** The gas and slippage as a share of the position. */
+  cost_share: number;
   hours: number;
   net_per_hour_usd: number;
   verdict: 'FARM' | 'MARGINAL' | 'SKIP';
@@ -334,6 +345,8 @@ export interface BoardRow {
   economics: Economics;
   farm_steps: string[];
   steps: FarmStep[];
+  /** The nearest protocols whose token already trades, with the model's held-out guess for each. */
+  peers: PricedPeer[];
 }
 
 /** The dashboard's compact view of one row. */
@@ -358,6 +371,24 @@ export interface RadarRow {
   category_n: number;
   economics: Economics;
   steps: FarmStep[];
+  /** The nearest protocols whose token already trades, with the model's held-out guess for each. */
+  peers: PricedPeer[];
+}
+
+/**
+ * A protocol whose token already trades: the market's own multiple, and what the model says that
+ * multiple should be with this protocol left out of its fit. The two numbers side by side are the
+ * model's out-of-sample record, on real money.
+ */
+export interface PricedPeer {
+  name: string;
+  category: string | null;
+  tvl_usd: number;
+  mcap_usd: number;
+  /** What it actually trades at: market cap over TVL. */
+  ratio: number;
+  /** What the model predicts for it, with that protocol held out of the fit. */
+  predicted_ratio: number;
 }
 
 /** A live-token protocol: it trades already, so the row shows the market's value and the model's guess. */
@@ -1192,6 +1223,7 @@ export function economics(
   age: number | null,
   model: ModelConstants = MODEL,
   capitalOverride?: number,
+  odds = 1,
 ): Economics {
   const capital = capitalOverride ?? capitalFor(p, model);
   const hold = holdDaysFor(age);
@@ -1202,6 +1234,9 @@ export function economics(
   // In and out at 0.15% each way, gas on both legs, and gas once a week for the qualifying window.
   const fees = gas * 2 + gas * weeks + capital * model.round_trip_cost * 2;
   const net = gross - fees;
+  const expectedNet = odds * gross - fees;
+  const breakevenDrop = gross > 0 ? fees / (gross / model.drop_share) : 1;
+  const costShare = capital > 0 ? fees / capital : 0;
   const hours = 0.75 + 0.25 * weeks + 0.5;
   const perHour = net / hours;
   const verdict: Economics['verdict'] = net <= 0 ? 'SKIP' : perHour >= model.farm_per_hour_usd ? 'FARM' : 'MARGINAL';
@@ -1212,6 +1247,9 @@ export function economics(
     gross_usd: Math.round(gross),
     fees_usd: round2(fees),
     net_usd: Math.round(net),
+    expected_net_usd: Math.round(expectedNet),
+    breakeven_drop_share: round4(breakevenDrop),
+    cost_share: round4(costShare),
     hours: round2(hours),
     net_per_hour_usd: round2(perHour),
     verdict,
@@ -1352,25 +1390,49 @@ export function farmSteps(
   p: SnapshotProtocol,
   age: number | null,
   value: { launchValue: number; implied: number; multiple: number; odds: number; econ: Economics },
+  model: ModelConstants = MODEL,
 ): FarmStep[] {
   const chain = chainOf(p);
   const { capital_usd: capital, hold_days: hold, net_usd: net, net_per_hour_usd: perHour, verdict } = value.econ;
   const gas = gasFor(p);
   const gasText = gas < 1 ? `about $${gas.toFixed(2)} of gas` : `about $${Math.round(gas)} of gas`;
   const weekly = Math.round(gas * Math.ceil(hold / 7) * 100) / 100;
-  const when = hold >= 60 ? `${hold} days` : `${hold} days`;
+  const when = `${hold} days`;
+  const exitLine = Math.round(value.econ.gross_usd * 0.5);
+  const peers = p.category === null ? '' : ` the ${p.category} peers`;
   return [
     {
-      text: `Open a fresh wallet that holds only this farm's funds, fund it from an exchange withdrawal rather than a mixer, and keep the seed phrase offline. One wallet per protocol, so a claim cannot be traced across farms.`,
+      tag: 'SETUP',
+      text: `Open a fresh wallet that holds only this farm's funds, fund it from an exchange withdrawal rather than a mixer, and keep the seed phrase offline. One wallet per protocol, so a claim cannot be traced back across farms.`,
       cost: `${gasText} for the first transaction`,
       time: '5 minutes',
     },
     {
+      tag: 'VERIFY',
+      text: `Before any money moves, read ${p.name}'s own documentation and site and confirm the farm exists: which actions qualify, how the snapshot is measured, and how long the window runs.${peers} are the reference points for what a qualifying action is worth.`,
+      cost: 'nothing, this is reading',
+      time: '20 minutes',
+    },
+    {
+      tag: 'FUND',
+      text: `Withdraw the ${usd(capital)} from an exchange that supports ${chain}, and move it to the farm's own vault or position. Do not bridge twice: every extra hop costs gas and adds a hop the protocol never sees.`,
+      cost: `$${capital} of capital and ${gasText}`,
+      time: '15 minutes to open the position',
+    },
+    {
+      tag: 'RISK',
+      text: `Write the exit conditions down before entering: the ${usd(exitLine)} gross line below which the launch is not worth taking, the ${when} window after which the plan is abandoned, and the position cap of ${(model.position_cap * 100).toFixed(0)}% of TVL. A plan without its exits written down is a position, not a plan.`,
+      cost: 'nothing, this is the rules',
+      time: '10 minutes',
+    },
+    {
+      tag: 'CORE',
       text: actionFor(p, capital, chain),
       cost: `$${capital} of capital and ${gasText}`,
       time: '15 minutes to open the position',
     },
     {
+      tag: 'SIZE',
       text: p.tvl_usd < 20_000_000
         ? `Keep the position at $${capital} while ${p.name} holds ${usd(p.tvl_usd)} of TVL: at that depth a large exit moves the pool, so size to what you can leave for ${when}.`
         : `Size the position at $${capital} against ${p.name}'s ${usd(p.tvl_usd)} of TVL, which is shallow enough to exit in one transaction on ${chain}.`,
@@ -1378,34 +1440,45 @@ export function farmSteps(
       time: '10 minutes',
     },
     {
-      text: `Do one qualifying action a week for ${when}: a deposit, a borrow, a swap or a vote, so activity lands in more than one snapshot of the protocol's own accounting.`,
+      tag: 'QUALIFY',
+      text: `Do one qualifying action a week for ${when}: a deposit, a borrow, a swap or a vote, so activity lands in more than one snapshot of the protocol's own accounting. A single week of activity is one snapshot, and one snapshot is not a track record.`,
       cost: `about $${weekly.toFixed(2)} of gas across the weeks`,
       time: `${when}, 10 minutes a week`,
     },
     {
-      text: `Write the plan down before the launch: the ${usd(value.launchValue)} launch value, the ${Math.round(value.odds * 100)}% odds the model gives it, and the $${Math.round(value.econ.fees_usd)} this costs to run. The plan earns $${Math.max(0, Math.round(net))} net at that cap, which is $${perHour.toFixed(2)} an hour.`,
-      cost: `${usd(value.econ.fees_usd)} of gas and slippage, out of the ${usd(capital)} position`,
-      time: '5 minutes to check the arithmetic',
+      tag: 'WATCH',
+      text: `Each week, write down ${p.name}'s TVL and its seven-day change as the snapshot prints them, and check the position against the exit line. The model prices ${p.name} off TVL, so a TVL that falls is a lower implied value and a worse exit, whichever way the token goes.`,
+      cost: 'nothing, this is the weekly check',
+      time: '5 minutes a week',
     },
     {
-      text: `Before claiming, open ${p.name}'s own site or its official announcements page and claim only from the link it publishes there; never pay a fee to claim, and never sign a transaction a claim page asks for that its docs do not.`,
-      cost: 'no fee to check, and a claim that asks for one is a scam',
-      time: '10 minutes',
-    },
-    {
+      tag: 'EXIT',
       text: verdict === 'FARM'
-        ? `Exit rule: if the launch lands below the model's ${usd(value.econ.gross_usd * 0.5)} gross line, or ${p.name} loses a third of its TVL in a week, withdraw rather than wait for the next window.`
+        ? `Exit rule: if the launch lands below the model's ${usd(exitLine)} gross line, or ${p.name} loses a third of its TVL in a week, withdraw rather than wait for the next window.`
         : `This plan is ${verdict}: at $${perHour.toFixed(2)} an hour it does not pay for its own gas, so the honest step is to read it and skip it unless the position is far larger than $${capital}.`,
       cost: 'the exit costs the same as the entry',
       time: '10 minutes',
+    },
+    {
+      tag: 'RECORD',
+      text: `Keep a ledger of the first transaction: date, transaction hash, asset, amount and the dollar value of the position. A claim may ask the wallet to prove its history, and a protocol that pays out asks for the same proof.`,
+      cost: 'nothing, this is the record',
+      time: '5 minutes, once',
     },
   ];
 }
 
 /** The board, ranked by implied value: launch value times odds. */
-export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL, fitted?: ValueModel, curve?: LaunchCurve): BoardRow[] {
+export function buildBoard(
+  snapshot: Snapshot,
+  model: ModelConstants = MODEL,
+  fitted?: ValueModel,
+  curve?: LaunchCurve,
+  priced?: PricedPeer[],
+): BoardRow[] {
   const value = fitted ?? valueModel(snapshot, model).model;
   const launch = curve ?? launchCurve(snapshot, model);
+  const pricedPeers = priced ?? pricedLive(snapshot, model);
   const scored = chooseRows(snapshot).map((p) => {
     const age = ageDays(snapshot.as_of, p.listed_at);
     const logM = logMultiple(value, p, age);
@@ -1415,12 +1488,12 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL, fi
     const implied = Math.max(1, Math.round(launchValue * odds));
     const p25 = Math.max(1, Math.round(launchValue * Math.exp(value.q25) * odds));
     const p75 = Math.max(1, Math.round(launchValue * Math.exp(value.q75) * odds));
-    const econ = economics(launchValue, p, age, model);
+    const econ = economics(launchValue, p, age, model, undefined, odds);
     return { p, age, logM, multiple, launchValue, odds, implied, p25, p75, econ };
   });
   scored.sort((a, b) => b.implied - a.implied || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
   return scored.map((s, i) => {
-    const steps = farmSteps(s.p, s.age, { launchValue: s.launchValue, implied: s.implied, multiple: s.multiple, odds: s.odds, econ: s.econ });
+    const steps = farmSteps(s.p, s.age, { launchValue: s.launchValue, implied: s.implied, multiple: s.multiple, odds: s.odds, econ: s.econ }, model);
     return {
       rank: i + 1,
       slug: s.p.slug,
@@ -1452,6 +1525,7 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL, fi
       economics: s.econ,
       farm_steps: steps.map(stepText),
       steps,
+      peers: peersFor(s.p, s.p.tvl_usd, pricedPeers),
     };
   });
 }
@@ -1479,10 +1553,42 @@ export function radarRow(row: BoardRow): RadarRow {
     category_n: row.model.category_n,
     economics: row.economics,
     steps: row.steps,
+    peers: row.peers,
   };
 }
 
 /** The live-token protocols, by market cap, with what the model says about each, held out of its own fit. */
+export function pricedLive(snapshot: Snapshot, model: ModelConstants = MODEL): PricedPeer[] {
+  const rows = fitRows(snapshot, model);
+  const { terms, offsets, weights, offset_weight } = evidenceTable(snapshot, model);
+  const out: PricedPeer[] = [];
+  for (const p of snapshot.protocols) {
+    if (!hasToken(p) || p.category === 'CEX') continue;
+    if (p.mcap_usd === null || p.mcap_usd <= 0 || p.tvl_usd < model.comparable_min_tvl_usd) continue;
+    const age = ageDays(snapshot.as_of, p.listed_at);
+    const held = rows.filter((r) => r.protocol.slug !== p.slug);
+    if (held.length <= terms.length + 2) continue;
+    const fit = fitOn(held, terms, offsets, model, weights, offset_weight);
+    out.push({
+      name: p.name,
+      category: p.category,
+      tvl_usd: p.tvl_usd,
+      mcap_usd: p.mcap_usd,
+      ratio: round4(p.mcap_usd / p.tvl_usd),
+      predicted_ratio: round4(Math.exp(logMultiple(fit, p, age))),
+    });
+  }
+  return out;
+}
+
+/** The nearest priced peers of one protocol: its own category first, then the closest in size. */
+export function peersFor(p: SnapshotProtocol, tvl: number, priced: PricedPeer[]): PricedPeer[] {
+  const near = (a: PricedPeer, b: PricedPeer): number => Math.abs(Math.log10(a.tvl_usd / tvl)) - Math.abs(Math.log10(b.tvl_usd / tvl));
+  const same = priced.filter((x) => x.category === p.category).sort(near);
+  const other = priced.filter((x) => x.category !== p.category).sort(near);
+  return [...same.slice(0, 4), ...other.slice(0, 4)];
+}
+
 export function liveRows(snapshot: Snapshot, model: ModelConstants = MODEL): LiveRow[] {
   const rows = fitRows(snapshot, model);
   const { terms, offsets, weights, offset_weight } = evidenceTable(snapshot, model);

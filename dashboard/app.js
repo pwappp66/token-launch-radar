@@ -23,6 +23,14 @@ const h = (n) => (n >= 1000 ? `${(n / 1e3).toFixed(1)}K` : `${n}`);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const monthStamp = (iso) => (iso ? iso.slice(0, 10) : '—');
+// The band, written compactly: "$2.8-32.0M" rather than two full dollar amounts.
+const bandText = (lo, hi) => {
+  const f = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)}B` : n >= 1e6 ? `${n >= 1e8 ? Math.round(n / 1e6) : (n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}K` : `${Math.round(n)}`);
+  const a = f(lo);
+  const b = f(hi);
+  const unit = a.slice(-1) === b.slice(-1) ? a.slice(-1) : '';
+  return unit ? `$${a.slice(0, -1)}–${b.slice(0, -1)}${unit}` : `$${a}–${b}`;
+};
 const PLANS = [0.00005, 0.0001, 0.0002, 0.0005, 0.001, 0.002];
 const DROPS = [0.04, 0.07, 0.1, 0.14];
 const HORIZONS = [12, 24, 36, 48];
@@ -43,7 +51,11 @@ function econ(row, share = C.plan_share, drop = C.drop_share) {
   const hours = 0.75 + 0.25 * weeks + 0.5;
   const perHour = net / hours;
   const verdict = net <= 0 ? 'SKIP' : perHour >= C.farm_per_hour_usd ? 'FARM' : 'MARGINAL';
-  return { capital, positionShare, gross, fees, net, hours, perHour, verdict, hold: row.economics.hold_days };
+  const odds = row.odds;
+  const expected = odds * gross - fees;
+  const breakeven = gross > 0 ? fees / (gross / drop) : 1;
+  const costShare = capital > 0 ? fees / capital : 0;
+  return { capital, positionShare, gross, fees, net, expected, breakeven, costShare, hours, perHour, verdict, hold: row.economics.hold_days };
 }
 
 // The launch curve is a Weibull survival curve, so the odds at any horizon are the share of the
@@ -241,7 +253,7 @@ const COLUMNS = [
   { key: 'change', label: '7D', cls: 'r c-7d' },
   { key: 'age', label: 'Age', cls: 'r c-age' },
   { key: 'odds', label: 'Odds', cls: 'c-odds' },
-  { key: 'launch', label: 'Launch value', cls: 'r c-launch' },
+  { key: 'launch', label: 'Launch $', cls: 'r c-launch' },
   { key: 'implied', label: 'Implied', cls: 'r c-imp' },
   { key: 'band', label: 'P25–P75', cls: 'r c-band' },
   { key: 'verdict', label: 'Verdict', cls: 'c-verdict' },
@@ -298,7 +310,7 @@ function boardRow(r, maxImplied) {
     <div class="c-odds"><div class="odds"><div class="g"><i style="width:${Math.round(r.odds * 100)}%"></i></div><span>${pct(r.odds)}</span></div></div>
     <div class="r num c-launch">${usd(r.launch_value_usd)}</div>
     <div class="r imp c-imp" style="--w:${bar}%"><b>${usd(r.implied_value_usd)}</b></div>
-    <div class="band c-band">${usd(r.p25_usd)}–${usd(r.p75_usd)}</div>
+    <div class="band c-band">${bandText(r.p25_usd, r.p75_usd)}</div>
     <div class="verdict c-verdict"><span class="v v-${v}">${v}</span><span class="n">${usd(r.costed.net)}</span></div>
     <div class="rate c-rate ${r.costed.perHour > 0 ? 'pos' : 'neg'}">$${Math.round(r.costed.perHour)}</div>
   </div>`;
@@ -370,6 +382,27 @@ function boardView() {
 
 /* ---------- one protocol ---------- */
 
+function peersTable(r) {
+  if (!r.peers || r.peers.length === 0) return '<div class="note">No priced peer in the snapshot carries a usable multiple.</div>';
+  const rows = r.peers.map((p) => {
+    const factor = p.predicted_ratio / p.ratio;
+    const cls = factor >= 0.5 && factor <= 2 ? 'on' : factor < 0.5 ? 'low' : 'high';
+    return `<tr>
+      <td>${esc(p.name)}</td>
+      <td class="faint">${esc(p.category ?? '—')}</td>
+      <td class="r">${usd(p.tvl_usd)}</td>
+      <td class="r">${p.ratio.toFixed(2)}×</td>
+      <td class="r">${p.predicted_ratio.toFixed(2)}×</td>
+      <td class="r ${cls}">${factor.toFixed(2)}×</td>
+    </tr>`;
+  }).join('');
+  return `<table class="grid peers">
+    <thead><tr><th>Token trades</th><th>Category</th><th class="r">TVL</th><th class="r">Actual</th><th class="r">Model</th><th class="r">Ratio</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table>
+  <div class="note">The protocols nearest this one whose token already trades. <b>Actual</b> is what the market pays for a dollar of their TVL; <b>Model</b> is what the fitted curve says, with each of them held out of its own fit; <b>Ratio</b> is the two divided, so ${'0.50'} to ${'2.00'} means the model is within 2×. This is the model's out-of-sample record on real money, and it is why the pre-token rows carry a P25–P75 band rather than a point.</div>`;
+}
+
 function detailView() {
   const r = D.rows.find((x) => x.slug === state.slug);
   if (!r) return `${header()}<div class="empty">No protocol named ${esc(state.slug)} on the board. <a class="back" href="?">← back to the board</a></div>`;
@@ -424,12 +457,23 @@ function detailView() {
           <div class="basis">The multiple is ${below.toFixed(2)}× for the flat median, so this protocol's size is worth <em>${(r.multiple / below).toFixed(2)}×</em> the typical one. ${siblings.length ? `Its category's other pre-token peers here: ${siblings.map((x) => `${esc(x.name)} ${usd(x.implied_value_usd)}`).join(', ')}.` : 'It is the only protocol in its category on the board.'}</div>
         </div>
         <div class="card" style="margin-top:12px">
+          <h2>Nearest priced peers <span>these tokens already trade; the model is held out of each</span></h2>
+          ${peersTable(r)}
+        </div>
+        <div class="card" style="margin-top:12px">
           <h2>Farm verdict <span>${usd(e.capital)} in, ${e.hold} days, ${usd(e.net)} out</span></h2>
           <div class="fig">
             <div class="line"><div class="k">Position, as a share of TVL<small>${(state.plan * 100).toFixed(2)}% of TVL, capped at ${usd(C.capital_cap_usd)}</small></div><div class="v">${usd(e.capital)} · ${(e.positionShare * 100).toFixed(4)}%</div></div>
             <div class="line"><div class="k">Early-user drop, at ${(state.drop * 100).toFixed(0)}% of the launch value<small>${usd(r.launch_value_usd)} × ${(state.drop * 100).toFixed(0)}% × ${(e.positionShare * 100).toFixed(4)}%</small></div><div class="v">${usd(e.gross)}</div></div>
             <div class="line"><div class="k">Gas and slippage, both legs plus ${Math.ceil(e.hold / 7)} weeks<small>${(C.round_trip_cost * 200).toFixed(1)}% of the position each way</small></div><div class="v">−${usd(e.fees)}</div></div>
             <div class="line total"><div class="k">Net, over ${e.hours.toFixed(1)} hours of hands-on work<small>${e.verdict}${e.verdict === 'FARM' ? `: above the $${C.farm_per_hour_usd}/hour line` : e.verdict === 'MARGINAL' ? `: under the $${C.farm_per_hour_usd}/hour line` : ': it does not cover its own gas'}</small></div><div class="v">${e.net < 0 ? '−' : ''}${usd(Math.abs(e.net))} · $${e.perHour.toFixed(0)}/h</div></div>
+          </div>
+          <h2 style="border-top:1px solid var(--line)">The plan against its benchmarks <span>what the same money does elsewhere</span></h2>
+          <div class="fig">
+            <div class="line"><div class="k">Net if the token appears<small>the ${(C.drop_share * 100).toFixed(0)}% early-user drop on the ${usd(r.launch_value_usd)} launch value, less ${usd(e.fees)} of fees</small></div><div class="v">${e.net < 0 ? '−' : ''}${usd(Math.abs(e.net))}</div></div>
+            <div class="line"><div class="k">Expected net at the model's own odds<small>${pct(odds)} odds that the token appears in ${state.horizon} months; a launch that never comes pays nothing</small></div><div class="v">${e.expected < 0 ? '−' : ''}${usd(Math.abs(e.expected))}</div></div>
+            <div class="line"><div class="k">The drop share that covers the fees<small>below this share the plan loses money whatever launches</small></div><div class="v">${(e.breakeven * 100).toFixed(1)}%</div></div>
+            <div class="line"><div class="k">Gas and slippage, as a share of the position<small>in and out, and once a week for ${Math.ceil(e.hold / 7)} weeks</small></div><div class="v">${(e.costShare * 100).toFixed(2)}%</div></div>
           </div>
           <h2 style="border-top:1px solid var(--line)">Payoff by position and drop size <span>net, after fees</span></h2>
           <div class="matrix">${matrix}</div>
@@ -440,7 +484,7 @@ function detailView() {
         <div class="card">
           <h2>The plan <span>${r.steps.length} steps, each with its cost</span></h2>
           <div class="steps">
-            ${r.steps.map((s, i) => `<div class="step"><div class="i">${i + 1}</div><div><div class="t">${esc(s.text)}</div><div class="c">cost: <b>${esc(s.cost)}</b> · time: <b>${esc(s.time)}</b></div></div></div>`).join('')}
+            ${r.steps.map((s, i) => `<div class="step"><div class="i">${i + 1}</div><div><div class="t"><span class="tag">${esc(s.tag)}</span>${esc(s.text)}</div><div class="c">cost: <b>${esc(s.cost)}</b> · time: <b>${esc(s.time)}</b></div></div></div>`).join('')}
           </div>
         </div>
         <div class="card" style="margin-top:12px">
