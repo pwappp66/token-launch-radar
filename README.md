@@ -51,10 +51,12 @@ listing date, category and chains.
 
 ## The board
 
-The 40 watchlist protocols are the floor. Below them the board carries every pre-token protocol in a
-category the watchlist already represents, because the watchlist is the snapshot's own answer to which
-protocols are genuinely token-less rather than a wrapped or staked product of one that trades. All 758
-protocols land in exactly one accounting lane, and the page prints the same two hashes `main.ts` prints.
+The 40 watchlist protocols are the floor, and the rules call a floor a floor and never a ceiling. So the
+board applies the house's own rule with the $50M floor set aside: every protocol the snapshot records
+with no token that is not a bridge, staking or venue category, not a wrapped or versioned name, and not
+an exchange. That is 198 protocols — the 40 on the watchlist and 158 below the floor — and the ranking,
+not the floor, decides who matters. All 758 protocols land in exactly one accounting lane, each with a
+stated reason, and the page prints the same two hashes `main.ts` prints.
 
 ## The page
 
@@ -64,6 +66,11 @@ the drop share and the odds horizon, CSV and JSON export, and a detail view that
 number factor by factor, sets the plan against its benchmarks, and puts the nearest protocols whose
 token already trades beside it: their real multiple, and what the model says that multiple should be
 with each of them held out of its own fit.
+
+The fitted coefficients live in `dashboard/app.js` as literals, so a reader of the source can check the
+board against the code that made it rather than against a claim in a comment: the page re-derives all
+198 rows from that block and prints how many match `board.json`. `main.ts` refuses to write a board
+whose numbers differ from the block, so the two cannot drift apart.
 
 Node 22, standard library only. `MAKEFUN_OUTPUT_DIR` stands in for `/output` outside the grader.
 

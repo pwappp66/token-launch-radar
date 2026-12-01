@@ -57,6 +57,43 @@ if (issue !== null) {
   process.exit(1);
 }
 
+// The dashboard carries the fitted constants as literals, so that a reader of its source can check
+// the board against the code that made it. The two must not drift: the program refuses to write a
+// board whose numbers differ from the ones the page is written against.
+const dashboardSource = readFileSync(join(here, 'dashboard', 'app.js'), 'utf8');
+const blockMatch = dashboardSource.match(/const FITTED = (\{[\s\S]*?\n\});/);
+if (blockMatch === null) {
+  process.stderr.write('token radar: dashboard/app.js has no FITTED block: the page cannot show the model it was built from\n');
+  process.exit(1);
+}
+const fitted = JSON.parse(blockMatch[1]!) as {
+  beta: number[]; se: number[]; offset_weight: number; q25: number; q75: number; flat_multiple: number;
+  multiple_floor: number; multiple_cap: number; curve: { lambda: number; gamma: number; horizon_days: number };
+  offsets: string;
+};
+const same = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-9;
+const drift: string[] = [];
+if (!fitted.beta.every((v, i) => same(v, radar.fit.beta[i] ?? NaN))) drift.push('beta');
+if (!fitted.se.every((v, i) => same(v, radar.fit.se[i] ?? NaN))) drift.push('se');
+if (!same(fitted.offset_weight, radar.fit.offset_weight)) drift.push('offset_weight');
+if (!same(fitted.q25, radar.fit.q25) || !same(fitted.q75, radar.fit.q75)) drift.push('band');
+if (!same(fitted.flat_multiple, radar.fit.flat_multiple)) drift.push('flat_multiple');
+if (!same(fitted.multiple_floor, radar.model.multiple_floor) || !same(fitted.multiple_cap, radar.model.multiple_cap)) drift.push('caps');
+if (!same(fitted.curve.lambda, radar.curve.lambda) || !same(fitted.curve.gamma, radar.curve.gamma)) drift.push('curve');
+if (fitted.curve.horizon_days !== radar.curve.horizon_days) drift.push('horizon');
+const sourceOffsets = new Map(fitted.offsets.split(',').map((p) => {
+  const i = p.lastIndexOf(':');
+  return [p.slice(0, i), Number(p.slice(i + 1))];
+}));
+for (const o of radar.fit.offsets) {
+  if (!same(o.applied, sourceOffsets.get(o.category) ?? NaN)) drift.push(`offset:${o.category}`);
+}
+if (sourceOffsets.size !== radar.fit.offsets.length) drift.push('offset count');
+if (drift.length > 0) {
+  process.stderr.write(`token radar: dashboard/app.js carries constants the model did not fit (${drift.join(', ')}): the page and the board would disagree\n`);
+  process.exit(1);
+}
+
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows: board })}\n`);
 writeFileSync(join(out, 'data.js'), dataScript(radar));

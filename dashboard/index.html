@@ -11,19 +11,8 @@
     multiple     = 0.171 x (TVL / $100M)^-1.08 x category offset (46% weight)
     launch odds  = 1 - S(a + 24 months) / S(a), S(a) = e^(-lambda a^gamma)
 
-  The multiple is a least-absolute-deviation fit of ln(market cap / TVL) on the 119 live-token
-  protocols the snapshot carries; the odds are a Weibull curve fitted to the share of the
-  snapshot's protocols that record a token at each age. Every candidate term is tested twice on
-  protocols its fit never saw - leave-one-out, then a walk-forward over the ones that listed
-  later - and a term that helps one test and hurts the other enters at the share the two agree
-  on. The seven-day momentum term is fitted at +0.003 +- 0.343, which is this snapshot's own
-  answer that a week of growth does not price a token; the page says so rather than hiding it.
-  The printed P25-P75 band is checked against the protocols that listed after the fit (53.8%
-  land inside it, against the 50% it claims), and all 758 protocols sit in exactly one accounting
-  lane. app.js carries the whole of this, with the numbers.
-
-  This page is static: no framework, no network, no font file. It reads data.js, written beside
-  it by main.ts, and renders the board and one protocol's detail view.
+  app.js carries the whole of this: the fitted numbers as literals, the two held-out tests every
+  term had to pass, and the page re-derives all 198 rows from them. Static page, no network.
 -->
 <link rel="stylesheet" href="app.css">
 </head>

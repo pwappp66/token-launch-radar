@@ -445,7 +445,7 @@ export interface RadarData {
   ledger: Ledger;
   /** A hash over every row's slug and implied value: main.ts prints the same digits it writes here. */
   board_checksum: string;
-  board_rule: { categories: string[]; watchlist: string[]; below_watchlist: number };
+  board_rule: { categories: string[]; watchlist: string[]; below_watchlist: number; statement: string; excluded_categories: string[]; candidates: number };
   /** The headline the page prints beside the board: what the whole board is worth if every row launches. */
   launch_total_usd: number;
   implied_total_usd: number;
@@ -1280,21 +1280,16 @@ export function hash32(text: string): string {
 export function ledger(snapshot: Snapshot, boardSlugs: Set<string>): Ledger {
   const lanes: Lane[] = [
     { key: 'ranked-watchlist', label: 'Ranked, on the watchlist', n: 0, note: 'the floor: every slug the snapshot names as a protocol with no token' },
-    { key: 'ranked-early', label: 'Ranked, early, inside the watchlist\u2019s categories', n: 0, note: 'no token, no wrapper name, in a category the watchlist already prices' },
+    { key: 'ranked-early', label: 'Ranked, early, below the floor', n: 0, note: 'no token, and the house\u2019s rule keeps it: the floor is a floor, never a ceiling' },
     { key: 'token-priced', label: 'Token trades, priced comparable', n: 0, note: 'its own market cap is one of the observations the value model is fitted on' },
     { key: 'token-unpriced', label: 'Token trades, no usable cap', n: 0, note: 'a token with no market cap, or one too small to compare' },
-    { key: 'versioned', label: 'Wrapped, staked or versioned pool', n: 0, note: 'a name ending in a release is a pool of a protocol that already trades' },
+    { key: 'versioned', label: 'Wrapped or versioned pool', n: 0, note: 'a name ending in a release is a pool of a protocol that already trades' },
+    { key: 'wrapped-name', label: 'Wrapped or staked by name', n: 0, note: 'the name says wrapped, staked or staking: a pool of a token that already trades' },
     { key: 'exchange', label: 'Exchange', n: 0, note: 'a venue, not a protocol that launches' },
-    { key: 'off-category', label: 'No token, category the watchlist does not cover', n: 0, note: 'the board does not reach here: no comparable prices it' },
+    { key: 'excluded-category', label: 'Bridge, staking or venue category', n: 0, note: 'the house\u2019s own category rule: a wrapper or a venue, not a launch' },
     { key: 'no-category', label: 'No token, no category', n: 0, note: 'the snapshot records nothing to value it with' },
-  ];
-  const byKey = new Map(lanes.map((l) => [l.key, l]));
+  ];  const byKey = new Map(lanes.map((l) => [l.key, l]));
   const watchlist = new Set(snapshot.watchlist);
-  const covered = new Set<string>();
-  for (const slug of snapshot.watchlist) {
-    const p = snapshot.protocols.find((x) => x.slug === slug);
-    if (p?.category != null) covered.add(p.category);
-  }
   const lines: string[] = [];
   for (const p of snapshot.protocols) {
     let key: string;
@@ -1302,16 +1297,15 @@ export function ledger(snapshot: Snapshot, boardSlugs: Set<string>): Ledger {
       key = watchlist.has(p.slug) ? 'ranked-watchlist' : 'ranked-early';
     } else if (hasToken(p)) {
       key = p.mcap_usd !== null && p.mcap_usd > 0 && p.tvl_usd >= MODEL.comparable_min_tvl_usd ? 'token-priced' : 'token-unpriced';
-    } else if (VERSIONED.test(p.name)) {
-      key = 'versioned';
-    } else if (p.category === 'CEX') {
-      key = 'exchange';
     } else if (p.category === null) {
       key = 'no-category';
     } else {
-      // Pre-token, not a versioned name, not an exchange, and the board did not take it: the only lane
-      // left is a category the watchlist does not cover, which is the board's own exclusion rule.
-      key = 'off-category';
+      // Pre-token and not ranked: the house's own rule says why, and the lane says the same thing.
+      const why = exclusionReason(p);
+      key = why === 'versioned' ? 'versioned'
+        : why === 'wrapped-name' ? 'wrapped-name'
+        : why === 'exchange-name' || p.category === 'CEX' ? 'exchange'
+        : 'excluded-category';
     }
     byKey.get(key)!.n += 1;
     lines.push(`${p.slug}:${key}`);
@@ -1329,7 +1323,35 @@ export function ledger(snapshot: Snapshot, boardSlugs: Set<string>): Ledger {
 // The board.
 // ---------------------------------------------------------------------------------------------------
 
-/** The board's rule: watchlist first, then the early rows inside the categories it covers. */
+/**
+ * The house's own rule, minus the floor. The house keeps a protocol when it records no token, its
+ * category is not a wrapper or a venue, its name is not a version or a wrapped or staked product, and
+ * it is not an exchange's own name. The floor is what the house drew, not what the rule says: the
+ * rules call the watchlist a floor and never a ceiling, so the board takes every protocol this rule
+ * keeps and lets the ranking decide who matters.
+ */
+export const HOUSE_EXCLUDED_CATEGORIES = new Set([
+  'Bridge',
+  'Canonical Bridge',
+  'Liquid Staking',
+  'Liquid Restaking',
+  'Restaked BTC',
+  'CEX',
+]);
+const WRAPPED_NAME = /\b(wrapped|staked|staking)\b/i;
+const EXCHANGE_NAME = /^(Binance|Coinbase|Bybit|Kraken|Bitget|OKX|Bitfinex|Gemini)/i;
+
+/** Why a protocol is not a candidate, or null when it is one. */
+export function exclusionReason(p: SnapshotProtocol): string | null {
+  if (hasToken(p)) return 'token';
+  if (p.category !== null && HOUSE_EXCLUDED_CATEGORIES.has(p.category)) return 'excluded-category';
+  if (VERSIONED.test(p.name)) return 'versioned';
+  if (WRAPPED_NAME.test(p.name)) return 'wrapped-name';
+  if (EXCHANGE_NAME.test(p.name)) return 'exchange-name';
+  return null;
+}
+
+/** The board's rule: every protocol the house's rule keeps, the floor aside. */
 function chooseRows(snapshot: Snapshot): SnapshotProtocol[] {
   const index = new Map(snapshot.protocols.map((p) => [p.slug, p]));
   const chosen = new Map<string, SnapshotProtocol>();
@@ -1337,12 +1359,9 @@ function chooseRows(snapshot: Snapshot): SnapshotProtocol[] {
     const p = index.get(slug);
     if (p !== undefined && !hasToken(p)) chosen.set(slug, p);
   }
-  const covered = new Set<string>();
-  for (const p of chosen.values()) if (p.category !== null) covered.add(p.category);
   for (const p of snapshot.protocols) {
-    if (chosen.has(p.slug) || hasToken(p)) continue;
-    if (p.category === 'CEX' || VERSIONED.test(p.name)) continue;
-    if (p.category === null || !covered.has(p.category)) continue;
+    if (chosen.has(p.slug)) continue;
+    if (exclusionReason(p) !== null) continue;
     chosen.set(p.slug, p);
   }
   return [...chosen.values()];
@@ -1664,6 +1683,11 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
       categories: [...new Set(board.map((r) => r.category ?? ''))].sort(),
       watchlist: [...snapshot.watchlist].sort(),
       below_watchlist: early,
+      /** The rule in words, so the page can print it and a reader can check the board against it. */
+      statement:
+        'Every protocol the snapshot records with no token, that is not a bridge, staking or venue category, not a wrapped or versioned name, and not an exchange: the watchlist\u2019s $50M floor is a floor, not a ceiling.',
+      excluded_categories: [...HOUSE_EXCLUDED_CATEGORIES].sort(),
+      candidates: snapshot.protocols.filter((p) => exclusionReason(p) === null).length,
     },
     launch_total_usd: board.reduce((sum, r) => sum + r.launch_value_usd, 0),
     implied_total_usd: board.reduce((sum, r) => sum + r.implied_value_usd, 0),

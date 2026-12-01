@@ -119,14 +119,12 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 }
 .ledger-head .t { font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--faint); }
 .ledger-head .n { color: var(--dim); font-size: 10px; }
+.ledger .rule { padding: 3px 10px 0; color: var(--faint); font-size: 9.5px; line-height: 1.4; }
 .bar { display: flex; height: 9px; margin: 6px 10px 0; gap: 1px; }
 .bar span { display: block; height: 100%; }
 .lanes {
   display: flex; flex-wrap: wrap; gap: 3px 12px; padding: 5px 10px 0; font-size: 9.5px;
 }
-.lanes .lane { display: inline-flex; align-items: baseline; gap: 4px; color: var(--dim); white-space: nowrap; }
-.lanes .lane i { width: 6px; height: 6px; flex: 0 0 6px; border-radius: 1px; transform: translateY(-1px); }
-.lanes .lane b { font-family: var(--mono); color: var(--text); font-weight: 500; }
 .lanes .lane { display: flex; align-items: baseline; gap: 6px; color: var(--dim); }
 .lanes .lane i { width: 7px; height: 7px; flex: 0 0 7px; border-radius: 1px; transform: translateY(-1px); }
 .lanes .lane b { font-family: var(--mono); color: var(--text); font-weight: 500; }
