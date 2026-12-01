@@ -3,47 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Token Radar: the pre-token protocols worth farming, ranked by implied market cap</title>
+<title>Token Radar — pre-token protocols, priced from the snapshot's own record</title>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<a class="skip" href="#list">Skip to the board</a>
-<main class="shell">
-
-  <header class="top">
-    <div class="mark">
-      <span class="scope"><i></i></span>
-      <div>
-        <h1>Token Radar</h1>
-        <p id="version">loading</p>
-      </div>
-    </div>
-    <div class="spacer"></div>
-    <div class="tabs" id="tabs">
-      <button class="tab on" data-tab="pre" id="tab-pre">Pre-token</button>
-      <button class="tab" data-tab="market" id="tab-market">Market</button>
-    </div>
-    <div class="stamp" id="stamp"></div>
-  </header>
-
-  <section class="stats" id="stats"></section>
-
-  <section class="controls">
-    <div class="search">
-      <input id="q" type="search" autocomplete="off" placeholder="Find a protocol, chain or category" aria-label="Filter the board">
-    </div>
-    <div class="chips" id="chips"></div>
-  </section>
-
-  <div class="cols">
-    <div class="list" id="list"></div>
-    <aside id="detail" class="detail"></aside>
-  </div>
-
-  <footer class="foot" id="foot"></footer>
-
-  <section class="method" id="method"></section>
-
+<main id="app" aria-live="polite">
+  <noscript>This page renders from data.js beside it: a static script the program writes. There is no network call anywhere in it.</noscript>
 </main>
 <script src="../data.js"></script>
 <script src="app.js"></script>

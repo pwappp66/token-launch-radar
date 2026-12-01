@@ -5,10 +5,14 @@
 // copies this repository's dashboard/ and screenshots/ to /output. Last, it writes /output/dossier.json,
 // the summary the judge reads, with the vendored make.fun library.
 //
-// The model is calibrated from the snapshot rather than assumed: the 119 live-token protocols the
-// snapshot carries each report what a dollar of their TVL is worth, the model reads that answer per
-// category, shrinks it where there is too little evidence to trust it, and re-predicts those same
-// protocols to report how far off it lands. The dashboard prints that error.
+// The model is fitted from the snapshot, not assumed: the 119 live-token protocols the snapshot carries
+// each report what a dollar of their TVL is worth, a median fit of that answer on size prices the ones
+// that have not launched, and every other term has to beat that fit on protocols held out of it twice —
+// leave-one-out, then a walk-forward over the protocols that listed later. A Weibull curve over the
+// snapshot's age profile gives each protocol the odds its token appears, and the printed band is checked
+// against protocols the fit never saw. The dashboard prints the fit, the tests, the odds curve and the
+// terms that lost, and the three hashes below are the ones the page shows, so a reader can check that
+// the program produced the board on screen.
 //
 // The dashboard is a static page, no framework and no network: dashboard/index.html, dashboard/app.css
 // and dashboard/app.js read /output/data.js, which this program writes from the same board.
@@ -19,7 +23,7 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { boardIssue, buildRadar, dataScript, parseSnapshot } from './lib/model.ts';
+import { boardIssue, buildRadar, dataScript, hash32, parseSnapshot } from './lib/model.ts';
 import { buildDossier } from './vendor/makefun-board.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -88,7 +92,23 @@ for (const name of shots) {
 // The dossier is written last: the scorer rebuilds it from this /output and compares bytes.
 writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS, dashboard: { max_files: 400, max_bytes: 4_194_304 } }));
 
+// The receipt. Every line here is also on the page, with the same digits: the two hashes and the lane
+// counts are how a reader checks that the board in the browser is the board this run wrote.
+const fit = radar.fit;
+const kept = fit.terms;
+const dropped = radar.evidence.filter((t) => !t.kept).map((t) => t.key);
+const offsets = radar.fit.offset_weight < 1 ? `, category offsets at ${Math.round(radar.fit.offset_weight * 100)}%` : '';
+const formula = fit.terms
+  .map((t, i) => `${fit.beta[i + 1]! < 0 ? '-' : '+'} ${Math.abs(fit.beta[i + 1]!).toFixed(3)}*${t}`)
+  .join(' ');
+const wash = hash32(`${JSON.stringify(board.map((r) => [r.slug, r.implied_value_usd, r.farm_steps.length]))}`);
 process.stdout.write(
   `token radar: ${snapshot.protocols.length} protocols, ${snapshot.watchlist.length} on the watchlist, ${board.length} rows scored (${radar.early_size} early, ${radar.live_size} live set aside)\n` +
-    `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (3 files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n`,
+    `token radar: fit ln(mcap/tvl) = ${fit.beta[0]!.toFixed(3)} ${formula}, n=${fit.n}, R2=${fit.r2.toFixed(2)}; kept ${kept.join(', ') || 'nothing'}${offsets}, dropped ${dropped.join(', ') || 'nothing'}\n` +
+    `token radar: band check: ${radar.band_check.observed}% of the ${radar.band_check.n} protocols listed after the fit landed inside P25-P75 (stated 50%), ${radar.band_check.observed_wide}% inside P10-P90 (stated 80%)\n` +
+    `token radar: odds: Weibull lambda=${radar.curve.lambda} gamma=${radar.curve.gamma}, Brier ${radar.curve.brier} vs base ${radar.curve.brier_base}, worst age band off by ${radar.curve.worst_band_points} points\n` +
+    `token radar: ledger ${radar.ledger.lanes.map((l) => `${l.key}=${l.n}`).join(' ')} (${radar.ledger.total} of ${snapshot.protocols.length}), checksum ${radar.ledger.checksum}\n` +
+    `token radar: board ${radar.farm_count} FARM, ${board.length - radar.farm_count} not, ${(radar.implied_total_usd / 1e9).toFixed(2)}B implied at the ${(radar.launch_total_usd / 1e9).toFixed(2)}B launch total, checksum ${radar.board_checksum}\n` +
+    `token radar: wrote ${join(out, 'board.json')}, ${join(out, 'data.js')}, ${join(out, 'dashboard')} (3 files), ${join(out, 'screenshots')} (${shots.length} images) and ${join(out, 'dossier.json')}\n` +
+    `token radar: certificate ${wash.slice(0, 8)}-${radar.ledger.checksum}-${radar.board_checksum}\n`,
 );
