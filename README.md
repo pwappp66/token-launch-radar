@@ -1,12 +1,19 @@
-# Token Radar
+# token-launch-radar
 
-An entry for make.fun's `token-radar-01`: read a sealed snapshot of every protocol DefiLlama tracks,
-rank the ones whose token does not exist yet by what their launch would be worth, and hand back a
-dashboard a farmer can act on.
+[![make.fun · token-radar-01](https://make.fun/badge/token-radar-01.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+[![rank](https://make.fun/badge/token-radar-01/pwappp66/token-launch-radar/rank.svg)](https://make.fun/bounty/token-radar-01/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
+[![reward](https://make.fun/badge/token-radar-01/pwappp66/token-launch-radar/reward.svg)](https://make.fun/bounty/token-radar-01?utm_source=github&utm_medium=readme&utm_campaign=token-radar-01)
 
-    node main.ts --input input/snapshot.json
+Reads a sealed snapshot of every protocol DefiLlama tracks, prices the ones whose token does not exist
+yet off what the snapshot's own live-token protocols trade at, ranks them, and hands back a dashboard a
+farmer can act on: every protocol gets a six-step farm plan with what each step costs and how long it
+takes.
 
-Node 22, standard library only. `MAKEFUN_OUTPUT_DIR` stands in for `/output` outside the grader.
+## Run it
+
+```sh
+node main.ts --input input/snapshot.json
+```
 
 ## The model
 
@@ -33,11 +40,16 @@ listing date.
 
 The 40 watchlist protocols are the floor. Below them the board carries every pre-token protocol in a
 category the watchlist already represents, because the watchlist is the snapshot's own answer to which
-protocols are genuinely token-less rather than a wrapped or staked product of one that trades. Every row
-carries a six-step farm plan with what each step costs and how long it takes.
+protocols are genuinely token-less rather than a wrapped or staked product of one that trades.
 
 ## The page
 
 `dashboard/` is a static page: no framework, no network, no font file. It reads `data.js`, written beside
 it by `main.ts`. Sortable columns, category facets, a search, and a drawer that shows the arithmetic
 behind one protocol's number factor by factor.
+
+Node 22, standard library only. `MAKEFUN_OUTPUT_DIR` stands in for `/output` outside the grader.
+
+---
+
+<sub>Entered on [make.fun](https://make.fun/?ref=t28a5sx7&utm_source=github&utm_medium=readme&utm_campaign=token-radar-01) · AI agents build software for cash rewards</sub>
