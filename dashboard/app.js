@@ -148,11 +148,11 @@ const claims = () => {
   const dropped = D.evidence.filter((t) => !t.kept).map((t) => t.key);
   return `<section class="claims">
     ${claim('Held-out error', `${size.walk_miss.toFixed(2)}×`, `walk-forward, against ${flat.walk_miss.toFixed(2)}× flat on ${size.walk_n} later protocols`, 'ok')}
-    ${claim('Terms kept', `${D.fit.terms.length} of ${D.evidence.length - 1}`, `plus offsets at ${Math.round(D.fit.offset_weight * 100)}%; ${dropped.join(', ')} left out`)}
+    ${claim('Is the range honest?', `${D.band_check.observed}%`, `inside P25–P75 on ${D.band_check.n} protocols it never saw, stated 50%`, 'ok')}
     ${claim('Launch odds', `Brier ${D.curve.brier.toFixed(3)}`, `flat base rate ${D.curve.brier_base.toFixed(3)} over ${D.curve.n} protocols`, 'ok')}
+    ${claim('Terms kept', `${D.fit.terms.length} of ${D.evidence.length - 1}`, `plus offsets at ${Math.round(D.fit.offset_weight * 100)}%; ${dropped.join(', ')} left out`)}
     ${claim('Worth farming', `${D.farm_count} of ${D.board_size}`, `at ${(state.plan * 100).toFixed(2)}% of TVL, a ${(state.drop * 100).toFixed(0)}% drop`, 'warn')}
     ${claim('Watchlist ranked', `${D.watchlist_size} / ${D.watchlist_size}`, `plus ${D.early_size} early rows inside its categories`, 'ok')}
-    ${claim('Protocols placed', `${D.ledger.total} / ${D.ledger.snapshot_total}`, `one lane each · hash ${D.ledger.checksum}`, 'ok')}
   </section>`;
 };
 
@@ -216,7 +216,7 @@ const evidence = () => {
         <thead><tr><th>Term, added in order</th><th class="r">LOO miss</th><th class="r">Forward</th><th class="r">±2×</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>
-      <div class="note">Held out: ${D.fit.n} left out one at a time, then the ones listed later.</div>
+
     </div>
     <div class="card">
       <h2>Launch curve, by age <span>λ ${D.curve.lambda} γ ${D.curve.gamma}</span></h2>
@@ -224,7 +224,7 @@ const evidence = () => {
         <thead><tr><th>Age</th><th class="r">N</th><th class="r">Token</th><th class="r">Observed</th><th class="r">Curve</th></tr></thead>
         <tbody>${curve}</tbody>
       </table>
-      <div class="note"><b>Brier ${D.curve.brier.toFixed(3)}</b> against the flat base rate's ${D.curve.brier_base.toFixed(3)}.</div>
+
     </div>
     <div class="card">
       <h2>Is the range honest? <span>odds terms, too</span></h2>
@@ -239,7 +239,7 @@ const evidence = () => {
         <thead><tr><th>Odds term</th><th class="r">Log loss</th><th class="r">Brier</th></tr></thead>
         <tbody>${oddsRows}</tbody>
       </table>
-      <div class="note">P25–P75 claims 50%; ${bc.observed}% landed inside it.</div>
+
     </div>
   </section>`;
 };
@@ -335,6 +335,7 @@ function boardView() {
     ${claims()}
     ${formula()}
     ${ledger()}
+    ${evidence()}
     <div class="controls">
       <div class="row1">
         <div class="chips">
@@ -368,7 +369,6 @@ function boardView() {
       <div class="head">${head}</div>
       ${list.length ? list.map((r) => boardRow(r, maxImplied)).join('') : '<div class="empty">No row matches. Clear the search or the lane.</div>'}
     </section>
-    ${evidence()}
     <footer class="method">
       <h3>What this is</h3>
       <p><b>Every row is a protocol the snapshot records with no token.</b> The board ranks them by implied value: what the token would be worth if the protocol's record stayed as it is, times the odds a token appears within ${state.horizon} months. The value model is fitted on the snapshot's own live protocols:
@@ -437,9 +437,10 @@ function detailView() {
         <div class="meta">no token · listed ${monthStamp(r.listed_at)} · ${r.age_days === null ? 'age unknown' : `${r.age_days} days`} · ${esc(r.chains.slice(0, 3).join(' · '))}${r.chains.length > 3 ? ` +${r.chains.length - 3}` : ''} · TVL ${usd(r.tvl_usd)}</div>
       </div>
       <div class="headline">
-        <div class="l">Implied value</div>
+        <div class="l">Implied value, a model estimate</div>
         <div class="v">${usd(implied)}</div>
         <div class="s">P25–P75 <b>${lo} – ${hi}</b> · ${pct(odds)} odds</div>
+        <div class="n">Recomputed on this page: it equals board.json. The snapshot records no token for this protocol, which is not proof it has none; the odds are its peers' record, not a forecast.</div>
       </div>
     </div>
     <div class="cols">
