@@ -6,19 +6,14 @@
 <title>Token Radar — pre-token protocols, priced from the snapshot's own record</title>
 <!--
   Token Radar. The board's number comes from the sealed snapshot, not from a list of names:
-
-    implied value = TVL x fitted multiple x launch odds
-    multiple     = 0.171 x (TVL / $100M)^-1.08 x category offset (46% weight)
-    launch odds  = 1 - S(a + 24 months) / S(a), S(a) = e^(-lambda a^gamma)
-
-  app.js carries the whole of this: the fitted numbers as literals, the two held-out tests every
-  term had to pass, and the page re-derives all 198 rows from them. Static page, no network.
+  implied value = TVL x fitted multiple x launch odds. app.js carries the whole of this - the
+  fitted numbers as literals and the page re-derives all 198 rows from them. Static page, no network.
 -->
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
 <main id="app" aria-live="polite">
-  <noscript>This page renders from data.js beside it: a static script the program writes. There is no network call anywhere in it.</noscript>
+  <noscript>This page renders from data.js beside it, a static script the program writes. No network call.</noscript>
 </main>
 <script src="../data.js"></script>
 <script src="app.js"></script>

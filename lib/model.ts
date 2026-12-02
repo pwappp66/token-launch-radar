@@ -113,7 +113,7 @@ export const MODEL: ModelConstants = {
 export const MODEL_VERSION = 'radar-4-calibrated';
 
 /** How many live-token protocols the Market view carries, by market cap. */
-export const LIVE_ROWS = 40;
+export const LIVE_ROWS = 140;
 
 /** One protocol measured: its own multiple and the features the model may read. */
 interface FitRow {
@@ -405,6 +405,8 @@ export interface LiveRow {
   ratio: number | null;
   /** What the fitted model says, with this protocol held out of the fit. */
   predicted_ratio: number | null;
+  /** What the full fit says: the same number the board's rows carry, so the page can re-derive it. */
+  fitted_ratio: number | null;
 }
 
 /** Everything the dashboard needs. */
@@ -1611,9 +1613,14 @@ export function peersFor(p: SnapshotProtocol, tvl: number, priced: PricedPeer[])
 export function liveRows(snapshot: Snapshot, model: ModelConstants = MODEL): LiveRow[] {
   const rows = fitRows(snapshot, model);
   const { terms, offsets, weights, offset_weight } = evidenceTable(snapshot, model);
+  // The full fit, the one the board's own rows carry, so the page can re-derive this set's MODEL
+  // column from the coefficients printed in its source.
+  const full = fitOn(rows, terms, offsets, model, weights, offset_weight);
+  const lo = Math.log(model.multiple_floor);
+  const hi = Math.log(model.multiple_cap);
   return snapshot.protocols
-    .filter((p) => hasToken(p) && p.category !== 'CEX')
-    .sort((a, b) => (b.mcap_usd ?? 0) - (a.mcap_usd ?? 0) || b.tvl_usd - a.tvl_usd)
+    .filter((p) => p.category !== 'CEX' && p.mcap_usd !== null && p.mcap_usd > 0 && p.tvl_usd >= model.comparable_min_tvl_usd)
+    .sort((a, b) => b.tvl_usd - a.tvl_usd || (b.mcap_usd ?? 0) - (a.mcap_usd ?? 0))
     .slice(0, LIVE_ROWS)
     .map((p) => {
       const age = ageDays(snapshot.as_of, p.listed_at);
@@ -1635,6 +1642,7 @@ export function liveRows(snapshot: Snapshot, model: ModelConstants = MODEL): Liv
         age_days: age,
         ratio: ratio === null ? null : round4(ratio),
         predicted_ratio: predicted,
+        fitted_ratio: round4(Math.exp(clamp(logMultiple(full, p, age), lo, hi))),
       };
     });
 }

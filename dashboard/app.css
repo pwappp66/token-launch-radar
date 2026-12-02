@@ -267,6 +267,12 @@ table.grid td .v { font-family: var(--mono); }
 .band { font-family: var(--mono); font-size: 9.5px; color: var(--faint); text-align: right; }
 .empty { padding: 24px; text-align: center; color: var(--faint); }
 
+/* ---------- the protocols whose token already trades ---------- */
+
+.traded { margin-top: 9px; border: 1px solid var(--line); background: var(--panel); }
+.trwrap { max-height: 240px; overflow-y: auto; }
+.traded table.grid td { padding: 1.5px 6px; }
+
 /* ---------- footer ---------- */
 
 .method { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; color: var(--faint); font-size: 10.5px; line-height: 1.6; }
@@ -340,7 +346,6 @@ table.grid td .v { font-family: var(--mono); }
 .grid.peers td.on { color: var(--up); }
 .grid.peers td.low { color: var(--accent); }
 .grid.peers td.high { color: var(--down); }
-.grid.peers td.faint { color: var(--faint); }
 
 .step .t .tag {
   font-family: var(--mono); font-size: 8.5px; letter-spacing: 0.08em; color: var(--accent);
