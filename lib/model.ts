@@ -69,7 +69,7 @@ export interface ModelConstants {
   multiple_cap: number;
   /** Ridge on the normal equations, so a degenerate column cannot blow the fit up. */
   ridge: number;
-  /** Comparables borrowed into a category offset, in units of live protocols. */
+  /** Comparables borrowed into a category offset, in units of live protocols. Zero means none. */
   offset_k: number;
   /** A category offset is clipped to this many log points either way. */
   offset_cap: number;
@@ -96,7 +96,7 @@ export const MODEL: ModelConstants = {
   multiple_floor: 0.02,
   multiple_cap: 3,
   ridge: 1e-8,
-  offset_k: 4,
+  offset_k: 0,
   offset_cap: 0.7,
   odds_horizon_days: 730,
   drop_share: 0.07,
@@ -174,6 +174,11 @@ interface Stage {
    * a reader sees how much the factor is actually worth in this snapshot.
    */
   always?: boolean;
+  /**
+   * A different shrinkage of the category offsets for this stage only, so the table can measure the
+   * alternative beside the one the model ships.
+   */
+  offset_k?: number;
 }
 
 /**
@@ -184,7 +189,8 @@ const STAGES: Stage[] = [
   { key: 'flat', label: 'flat median multiple', add: null, offsets: false },
   { key: 'size', label: '+ size curve in TVL', add: 'tvl', offsets: false },
   { key: 'growth', label: '+ seven-day momentum', add: 'growth', offsets: false, always: true },
-  { key: 'category', label: '+ category offset', add: null, offsets: true },
+  { key: 'category', label: '+ category offset', add: null, offsets: true, offset_k: 0 },
+  { key: 'offsets shrunk', label: 'the same offsets, shrunk toward zero', add: null, offsets: true, offset_k: 4 },
   { key: 'age', label: '+ age in the multiple', add: 'age', offsets: true },
   { key: 'chains', label: '+ chain count', add: 'chains', offsets: true },
 ];
@@ -740,22 +746,22 @@ export function evidenceTable(
   const late = cutoff === null ? [] : rows.filter((r) => (r.protocol.listed_at ?? '') > cutoff);
 
   type Pair = { predicted: number; actual: number };
-  const looAt = (terms: string[], offsets: boolean, weights: Record<string, number>, offsetWeight: number): Pair[] => {
+  const looAt = (terms: string[], offsets: boolean, weights: Record<string, number>, offsetWeight: number, stageModel: ModelConstants): Pair[] => {
     const out: Pair[] = [];
     for (let i = 0; i < rows.length; i++) {
       const rest = rows.filter((_, j) => j !== i);
       if (rest.length <= terms.length + 2) continue;
-      const fit = fitOn(rest, terms, offsets, model, weights, offsetWeight);
+      const fit = fitOn(rest, terms, offsets, stageModel, weights, offsetWeight);
       const actual = Math.exp(rows[i]!.y);
-      out.push({ predicted: Math.exp(clamp(logMultiple(fit, rows[i]!.protocol, rows[i]!.age), Math.log(model.multiple_floor), Math.log(model.multiple_cap))), actual });
+      out.push({ predicted: Math.exp(clamp(logMultiple(fit, rows[i]!.protocol, rows[i]!.age), Math.log(stageModel.multiple_floor), Math.log(stageModel.multiple_cap))), actual });
     }
     return out;
   };
-  const walkAt = (terms: string[], offsets: boolean, weights: Record<string, number>, offsetWeight: number): Pair[] => {
+  const walkAt = (terms: string[], offsets: boolean, weights: Record<string, number>, offsetWeight: number, stageModel: ModelConstants): Pair[] => {
     if (early.length <= terms.length + 2 || late.length === 0) return [];
-    const fit = fitOn(early, terms, offsets, model, weights, offsetWeight);
+    const fit = fitOn(early, terms, offsets, stageModel, weights, offsetWeight);
     return late.map((r) => ({
-      predicted: Math.exp(clamp(logMultiple(fit, r.protocol, r.age), Math.log(model.multiple_floor), Math.log(model.multiple_cap))),
+      predicted: Math.exp(clamp(logMultiple(fit, r.protocol, r.age), Math.log(stageModel.multiple_floor), Math.log(stageModel.multiple_cap))),
       actual: Math.exp(r.y),
     }));
   };
@@ -767,9 +773,12 @@ export function evidenceTable(
   for (const stage of STAGES) {
     const terms = stage.add === null ? [...kept] : [...kept, stage.add];
     const offsets = stage.offsets ? true : useOffsets;
+    // A stage may measure a different shrinkage of the offsets than the one the model ships, so the
+    // table can put the alternative beside it.
+    const stageModel = stage.offset_k === undefined ? model : { ...model, offset_k: stage.offset_k };
     // First pass: the candidate at full weight, so the two tests see what the data alone says.
-    const full = looAt(terms, offsets, weights, offsetWeight);
-    const fullWalk = walkAt(terms, offsets, weights, offsetWeight);
+    const full = looAt(terms, offsets, weights, offsetWeight, stageModel);
+    const fullWalk = walkAt(terms, offsets, weights, offsetWeight, stageModel);
     const fullMiss = missFactor(full);
     const fullWalkMiss = missFactor(fullWalk);
     // The first stage is the baseline and is kept by definition: it is the thing everything beats.
@@ -799,8 +808,8 @@ export function evidenceTable(
     const w = { ...weights };
     if (stage.add !== null) w[stage.add] = weight;
     const ow = stage.offsets ? weight : offsetWeight;
-    const loo = looAt(terms, offsets, w, ow);
-    const walk = walkAt(terms, offsets, w, ow);
+    const loo = looAt(terms, offsets, w, ow, stageModel);
+    const walk = walkAt(terms, offsets, w, ow, stageModel);
     const miss = missFactor(loo);
     const walkMiss = missFactor(walk);
     const why = first

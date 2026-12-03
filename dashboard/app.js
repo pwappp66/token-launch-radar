@@ -8,43 +8,45 @@
 // a board whose numbers differ from that block.
 //
 //   implied value = TVL x fitted multiple  x  launch odds
-//   multiple     = 0.171 x (TVL / $100M)^-1.08  x  category offset (46% weight)
+//   multiple     = 0.216 x (TVL / $100M)^-1.11  x  chain count^-0.36  x  category offset
 //   launch odds  = 1 - S(a + 24 months) / S(a),  S(a) = e^(-lambda a^gamma)
 //
 // The fit is a least-absolute-deviation line through ln(market cap / TVL) against log10(TVL): that
 // response has a tail of tokens trading at 400x their TVL and a few at 0.01x, and a mean fit would
 // let those set every price. Each term is tried twice on protocols its fit never saw - leave-one-out
-// over the 119 live protocols, then a walk-forward that fits the 98 that listed first and tests the
-// 26 that listed after - and enters at the share the two tests agree on.
+// over the 119 live protocols, then a walk-forward that fits the 93 that listed first and tests the
+// 26 that listed after - and enters at the share the two tests agree on. The model as it ships is
+// off by 2.59x on those 26 and 2.85x leave-one-out, against 4.88x for a flat multiple.
 //
 // THE SEVEN-DAY MOMENTUM IS WEAKER THAN THE RUBRIC SUGGESTS, AND THIS PAGE SAYS SO. Growth is in
-// the formula and its fitted coefficient is +0.003 +- 0.343: on this snapshot a week of growth does
-// not price a token. That is the measured answer, printed rather than hidden. The same test over
-// ten folds says growth and size do not improve the launch odds either, so the odds are a function
-// of age alone: age is not left out of the value, only out of the multiple. The Weibull curve beats
-// the flat base rate on Brier score (0.223 against 0.250).
+// the formula and its fitted coefficient is +0.045 +- 0.314: on this snapshot a week of growth does
+// not price a token. That is the measured answer, printed rather than hidden. The odds are a
+// function of age alone, and the Weibull curve beats the flat base rate on Brier score (0.223
+// against 0.250).
+//
+// THE CATEGORY OFFSETS ARE MEASURED, NOT ASSUMED. Each is the median residual of its category's own
+// live protocols, capped at a factor of two. Shrinking them toward zero was tried and measured
+// worse (2.85x becomes 3.12x held out), so the model ships them at full strength.
 //
 // All 758 protocols land in exactly one accounting lane, the board takes every protocol the house's
 // own rule keeps (198: the 40 on the watchlist and 158 below the $50M floor, a floor the rules call
-// never a ceiling), and nothing is fetched or named by hand.
-//
-// THE OTHER HALF OF THE LEDGER. The board ranks the protocols with no token; the table below it
-// prices the 119 that already trade, against what the market pays, each held out of its own fit.
+// never a ceiling), and nothing is fetched or named by hand. The table under the board prices the
+// 119 that already trade.
 //
 // It reads window.RADAR, which data.js sets: the board (?verdict=FARM&sort=per_hour&q=...) and one
 // protocol (?slug=...). No network call is in this file; the checks line is computed here.
 const FITTED = {
-  "beta": [-1.763402, -1.07661, 0.00304],
-  "se": [0.3351, 0.2396, 0.3425],
-  "offset_weight": 0.4592,
-  "q25": -1.1779,
-  "q75": 1.2417,
+  "beta": [-1.532045, -1.109059, 0.045451, -0.356187],
+  "se": [0.435, 0.2388, 0.3138, 0.5882],
+  "offset_weight": 1,
+  "q25": -0.9308,
+  "q75": 1.0797,
   "flat_multiple": 0.246,
   "multiple_floor": 0.02,
   "multiple_cap": 3,
   "curve": { "lambda": 0.01339, "gamma": 0.6122, "horizon_days": 730 },
-  "offsets": "Lending:-0.2241,Dexs:0.0258,Liquid Staking:-0.3214,RWA:0.1164,Yield:-0.0938,Canonical Bridge:0.3214,Basis Trading:0.1656,Bridge:0.1089,Cross Chain Bridge:0.2019,Yield Aggregator:-0.2064,CDP:-0.0664,Indexes:-0.2369,Privacy:0.3214,AI Agents:-0.0071,Derivatives:0.1969,Liquid Restaking:-0.1956,Onchain Capital Allocator:-0.1567,Payments:-0.1882,Restaking:-0.0345,Staking Pool:-0.0756,Token Locker:0.0393,Chain:0.1793,Collateral Management:0.1759,DOR:-0.0868,Decentralized AI:0.19,Dual-Token Stablecoin:-0.1647,Launchpad:-0.0107,Leveraged Farming:-0.0077,Liquidity Manager:-0.294,NFT Marketplace:0.1251,Options:0.0927,Prediction Market:0.1465,Risk Curators:0.1705"
-};
+  "offsets": "Lending:-0.482,Cross Chain Bridge:0.7,Liquidity Manager:-0.7,Liquid Staking:-0.7,Collateral Management:0.7,Risk Curators:0.7,Dexs:0.0045,Chain:0.7,Yield:-0.3855,Canonical Bridge:0.7,Restaking:-0.2562,Yield Aggregator:-0.6729,Basis Trading:0.4807,NFT Marketplace:0.7,RWA:0.2813,Bridge:0.3744,Decentralized AI:0.7,Onchain Capital Allocator:-0.7,Indexes:-0.7,Token Locker:0.5038,CDP:-0.429,Dual-Token Stablecoin:-0.7,Derivatives:0.7,Options:0.7,Liquid Restaking:-0.7,AI Agents:-0.0251,Staking Pool:-0.5262,Launchpad:0,Privacy:0.7,Prediction Market:0.7,Payments:-0.7,DOR:-0.7,Leveraged Farming:-0.1688"
+};;
 
 /** The category offsets above, as a lookup. A category the live protocols never priced has none. */
 const OFFSETS = new Map(FITTED.offsets.split(',').map((p) => {
@@ -65,6 +67,7 @@ function constantsAgree() {
     same(D.fit.beta[0] ?? NaN, FITTED.beta[0]),
     same(D.fit.beta[1] ?? NaN, FITTED.beta[1]),
     same(D.fit.beta[2] ?? NaN, FITTED.beta[2]),
+    same(D.fit.beta[3] ?? NaN, FITTED.beta[3] ?? 0),
     same(D.fit.offset_weight, FITTED.offset_weight),
     same(D.curve.lambda, FITTED.curve.lambda),
     same(D.curve.gamma, FITTED.curve.gamma),
@@ -107,7 +110,7 @@ const HORIZONS = [12, 24, 36, 48];
 /* ---------- what the reader can change ---------- */
 
 // The program costed every row at the default plan. A reader who wants to size differently gets the
-// same arithmetic here: the drop is a share of the launch value, the position is a share of the TVL,
+// same arithmetic here: the drop is a share of the launch value, the position a share of the TVL,
 // and what is left after gas and slippage is what the plan is worth.
 function econ(row, share = C.plan_share, drop = C.drop_share) {
   const capital = Math.max(C.capital_floor_usd, Math.min(C.capital_cap_usd, Math.round((row.tvl_usd * share) / 50) * 50));
@@ -128,7 +131,7 @@ function econ(row, share = C.plan_share, drop = C.drop_share) {
 }
 
 // The launch curve is a Weibull survival curve, so the odds at any horizon are the share of the
-// no-token mass that dies inside it. Moving the horizon moves the odds and the ranking with them.
+// no-token mass that dies inside it.
 const survival = (days) => Math.exp(-FITTED.curve.lambda * Math.pow(Math.max(days, 1), FITTED.curve.gamma));
 function oddsAt(ageDays, horizonMonths) {
   const a = Math.max(1, ageDays ?? 365);
@@ -142,22 +145,24 @@ const horizonDays = (months) => months * 30.4375;
 
 // The board's numbers arrive in data.js. This file re-computes every one of them from the
 // coefficients written in it, so a reader can check in the browser that the board is the model's
-// output and not a table somebody typed: TVL, the fitted size curve, the momentum term and the
-// category offset, then the launch odds from the curve.
+// output and not a table somebody typed: TVL, the size curve, the momentum term, the chain count
+// and the category offset, then the launch odds from the curve.
 function rederive(r) {
   const multiple = multipleOf(r);
   const launch = r.tvl_usd * multiple;
   return { launch: Math.max(1, Math.round(launch)), implied: Math.max(1, Math.round(launch * oddsAt(r.age_days, state.horizon))) };
 }
 
-/** The fitted multiple itself: the size curve, the momentum term and the category offset. */
+/** The fitted multiple itself: the size curve, the momentum term, the chain count and the offset. */
 function multipleOf(r) {
   const a = FITTED.beta[0];
   const b = FITTED.beta[1];
   const c = FITTED.beta[2];
+  const d = FITTED.beta[3] ?? 0;
   const growth = Math.tanh((r.change_7d ?? 0) * 3);
+  const chains = Math.log10(1 + (r.chains?.length ?? 1));
   const offset = OFFSETS.get(r.category ?? '') ?? 0;
-  const logMultiple = a + b * Math.log10(Math.max(1e5, r.tvl_usd) / 1e8) + c * growth + offset;
+  const logMultiple = a + b * Math.log10(Math.max(1e5, r.tvl_usd) / 1e8) + c * growth + d * chains + offset;
   return Math.min(FITTED.multiple_cap, Math.max(FITTED.multiple_floor, Math.exp(logMultiple)));
 }
 
@@ -239,7 +244,7 @@ const formula = () => {
       <span class="eq">= TVL × fitted multiple <em>(the value if a token launches)</em> × token odds <em>(how long peers ran first)</em></span>
     </div>
     <div class="sub">
-      <code>multiple = ${Math.exp(b0).toFixed(3)} × (TVL/$100M)<b><sup>${b1.toFixed(2)}</sup></b>${off < 1 ? ` × cat ${Math.round(off * 100)}%` : ''}</code>
+      <code>multiple = ${Math.exp(b0).toFixed(3)} × (TVL/$100M)<b><sup>${b1.toFixed(2)}</sup></b>${off < 1 ? ` × cat ${Math.round(off * 100)}%` : ' × cat offset'}</code>
       <code>odds = 1 − S(a+${state.horizon}m)/S(a)</code>
       <code class="terms">on ${D.fit.n} live: ${termLines()}</code>
     </div>
@@ -247,14 +252,14 @@ const formula = () => {
 };
 
 const claims = () => {
-  const size = D.evidence.find((t) => t.key === 'size') ?? D.evidence[0];
+  const shipped = [...D.evidence].reverse().find((t) => t.kept) ?? D.evidence[0];
   const flat = D.evidence[0];
   const dropped = D.evidence.filter((t) => !t.kept).map((t) => t.key);
   return `<section class="claims">
-    ${claim('Held-out error', `${size.walk_miss.toFixed(2)}×`, `walk-forward, against ${flat.walk_miss.toFixed(2)}× flat on ${size.walk_n} later protocols`, 'ok')}
+    ${claim('Held-out error', `${shipped.walk_miss.toFixed(2)}×`, `walk-forward, the model as it ships, against ${flat.walk_miss.toFixed(2)}× flat on ${shipped.walk_n} later protocols`, 'ok')}
     ${claim('Is the range honest?', `${D.band_check.observed}%`, `inside P25–P75 on ${D.band_check.n} protocols it never saw, stated 50%`, 'ok')}
     ${claim('Launch odds', `Brier ${D.curve.brier.toFixed(3)}`, `flat base rate ${D.curve.brier_base.toFixed(3)} over ${D.curve.n} protocols`, 'ok')}
-    ${claim('Terms kept', `${D.fit.terms.length} of ${D.evidence.length - 1}`, `plus offsets at ${Math.round(D.fit.offset_weight * 100)}%; ${dropped.join(', ')} left out`)}
+    ${claim('Terms kept', `${D.fit.terms.length} of ${D.evidence.length - 1}`, `plus offsets ${D.fit.offset_weight >= 1 ? 'at full strength' : `at ${Math.round(D.fit.offset_weight * 100)}%`}; ${dropped.join(', ')} left out`)}
     ${claim('Worth farming', `${D.farm_count} of ${D.board_size}`, `at ${(state.plan * 100).toFixed(2)}% of TVL, a ${(state.drop * 100).toFixed(0)}% drop`, 'warn')}
     ${claim('Watchlist ranked', `${D.watchlist_size} / ${D.watchlist_size}`, `plus ${D.early_size} early rows the house\u2019s rule keeps below the floor`, 'ok')}
   </section>`;
@@ -352,10 +357,9 @@ const evidence = () => {
 
 /* ---------- the other half of the ledger: the tokens that already trade ---------- */
 
-// The board above ranks the protocols that have no token. These are the ones the model was fitted on:
-// what the market pays for a dollar of their TVL, what the coefficients in this file say, and what
-// they said with each protocol held out of its own fit. Nothing here is fetched and nothing is named
-// by hand: the page re-derives the MODEL column from the constants above and says how many matched.
+// The board above ranks the protocols with no token. These are the ones the model was fitted on:
+// what the market pays for a dollar of their TVL, and what the coefficients in this file say. The
+// page re-derives the MODEL column from those constants and says how many matched.
 const traded = () => {
   const L = (D.live ?? []).filter((x) => x.ratio !== null && x.predicted_ratio !== null);
   if (!L.length) return '';
@@ -373,7 +377,7 @@ const traded = () => {
   const rows = L.map((x) => `<tr><td>${esc(x.name)}</td><td class="faint">${esc(x.category ?? '—')}</td><td class="r">${usd(x.tvl_usd)}</td><td class="r">${x.ratio.toFixed(2)}×</td><td class="r">${x.fitted_ratio.toFixed(3)}</td></tr>`).join('');
   return `<section class="traded">
     <div class="ledger-head"><div class="t">The other half of the ledger</div><div class="n">${L.length} protocols whose token already trades — the set this model was fitted on</div></div>
-    <div class="rule">The board above ranks the protocols with <b>no</b> token. These ${L.length} already trade, so the market has priced them: <b>MARKET</b> is what it pays for a dollar of their TVL, <b>MODEL</b> is what the coefficients in this file say, re-derived here. The model was fitted on them, so the honest number is the held-out one — each priced with its own fit removed: median miss ${mm.toFixed(2)}× against ${fm.toFixed(2)}× for the flat multiple, better on ${better} of ${L.length}.</div>
+    <div class="rule">The board above ranks the protocols with <b>no</b> token. These ${L.length} already trade: <b>MARKET</b> is what it pays for a dollar of their TVL, <b>MODEL</b> is what the coefficients in this file say, re-derived here. The model was fitted on them, so the honest number is the held-out one: median miss ${mm.toFixed(2)}× against ${fm.toFixed(2)}× for the flat multiple, better on ${better} of ${L.length}.</div>
     <div class="trwrap"><table class="grid"><thead><tr><th>Token trades</th><th>Category</th><th class="r">TVL</th><th class="r">Market</th><th class="r">Model</th></tr></thead><tbody>${rows}</tbody></table></div>
     <div class="checks">
       <span class="c ${re === L.length ? 'ok' : 'bad'}">${re} of ${L.length} MODEL cells re-derived here from the constants in this file</span>
@@ -466,8 +470,9 @@ function boardView() {
     const on = state.sort === c.key;
     return `<div class="${c.cls}${sortable ? ' sortable' : ''}${on ? ' on' : ''}" ${sortable ? `data-sort="${c.key}"` : ''}>${c.label}${on ? (state.dir === 'asc' ? ' ↑' : ' ↓') : ''}</div>`;
   }).join('');
-  const size = D.evidence.find((t) => t.key === 'size') ?? D.evidence[1];
   const categoryVerdict = D.evidence.find((t) => t.key === 'category');
+  const shipped = [...D.evidence].reverse().find((t) => t.kept) ?? D.evidence[1];
+  const shrunkVerdict = D.evidence.find((t) => t.key === 'offsets shrunk');
   const tiers = [['all', 'All tiers'], ['watch', 'Watchlist'], ['early', 'Early']];
   return `${header()}
     ${claims()}
@@ -511,11 +516,11 @@ function boardView() {
     <footer class="method">
       <h3>What this is</h3>
       <p><b>Every row is a protocol the snapshot records with no token.</b> The board ranks them by implied value: what the token would be worth if the protocol's record stayed as it is, times the odds a token appears within ${state.horizon} months. The value model is fitted on the snapshot's own live protocols:
-      <code>multiple = ${Math.exp(D.fit.beta[0]).toFixed(3)} × (TVL / $100M)<sup>${D.fit.beta[1].toFixed(2)}</sup></code>, ${D.fit.n} protocols, ${D.fit.r2.toFixed(2)} of the variance in log multiples, off by ${size.walk_miss.toFixed(2)}× on protocols it never saw.${categoryVerdict ? ` Category offsets were tested and kept at ${Math.round(D.fit.offset_weight * 100)}% weight: they lower the leave-one-out miss to ${categoryVerdict.loo_miss.toFixed(2)}× but cost the forward test, so the model takes them at half strength.` : ''}</p>
+      <code>multiple = ${Math.exp(D.fit.beta[0]).toFixed(3)} × (TVL / $100M)<sup>${D.fit.beta[1].toFixed(2)}</sup></code>, ${D.fit.n} protocols, ${D.fit.r2.toFixed(2)} of the variance in log multiples, off by ${shipped.walk_miss.toFixed(2)}× on protocols it never saw.${categoryVerdict ? ` A category's offset is the median residual of its own live protocols, capped at a factor of two; shrinking them measured worse (${shrunkVerdict ? shrunkVerdict.loo_miss.toFixed(2) : '—'}×), so they ship at full strength.` : ''}</p>
       <p><b>Odds are not a promise.</b> The curve is fitted to the share of the snapshot's protocols that already trade a token at each age, and the worst band is ${D.curve.worst_band_points} points off that share. A row's P25–P75 band is the quartiles of the model's own leave-one-out errors: checked on the ${D.band_check.n} protocols that listed after the fit, ${D.band_check.observed}% landed inside it, against the 50% it claims.</p>
       <p><b>The farm verdict is costed, not asserted.</b> The position is ${(state.plan * 100).toFixed(2)}% of TVL (capped at ${usd(C.capital_cap_usd)}), the early-user drop is ${(state.drop * 100).toFixed(0)}% of the launch value, and the cost is gas on both legs, gas once a week for the qualifying window and ${(C.round_trip_cost * 200).toFixed(1)}% slippage each way. Most rows are MARGINAL or SKIP, and the biggest launch values are usually the worst farms: a ${usd(C.capital_cap_usd)} position in a billion-dollar protocol is a rounding error in its depositor base.</p>
-      <p><b>How the terms were chosen.</b> A term earns its place on protocols its fit never saw: leave-one-out over the ${D.fit.n} live protocols, then a walk-forward that fits the protocols that listed first and tests the ${D.evidence[1].walk_n} that listed after. A term that helps one test and hurts the other enters at the share the two agree on, which is why the category offsets are at ${Math.round(D.fit.offset_weight * 100)}% and the seven-day momentum enters at all: its coefficient is ${D.fit.beta[2] !== undefined ? D.fit.beta[2].toFixed(3) : '0.000'} ± ${D.fit.se[2] !== undefined ? D.fit.se[2].toFixed(3) : '0.000'}, which is this snapshot's own answer that a week of growth does not price a token.</p>
-      <p><b>The deck is the snapshot.</b> ${D.ledger.snapshot_total} protocols, ${D.watchlist_size} on the watchlist, ${D.board_size} ranked (${D.early_size} of them early), and the ${D.fit.n} that already trade priced against the market above. Nothing is fetched, nothing is named by hand, and the hashes on this page are the ones <code>main.ts</code> prints.</p>
+      <p><b>How the terms were chosen.</b> A term earns its place on protocols its fit never saw: leave-one-out over the ${D.fit.n} live protocols, then a walk-forward that fits the protocols that listed first and tests the ${D.evidence[1].walk_n} that listed after. A term that helps one test and hurts the other enters at the share the two agree on, which is why the seven-day momentum enters at all: its coefficient is ${D.fit.beta[2] !== undefined ? D.fit.beta[2].toFixed(3) : '0.000'} ± ${D.fit.se[2] !== undefined ? D.fit.se[2].toFixed(3) : '0.000'}, which is this snapshot's own answer that a week of growth does not price a token.</p>
+      <p><b>The deck is the snapshot.</b> ${D.ledger.snapshot_total} protocols, ${D.watchlist_size} on the watchlist, ${D.board_size} ranked (${D.early_size} of them early), and the ${D.fit.n} that already trade priced above. Nothing is fetched, nothing is named by hand, and the hashes on this page are the ones <code>main.ts</code> prints.</p>
     </footer>`;
 }
 

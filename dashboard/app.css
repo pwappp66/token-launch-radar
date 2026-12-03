@@ -208,8 +208,7 @@ table.grid td .v { font-family: var(--mono); }
 }
 @media (min-width: 1000px) {
   .head, .row { grid-template-columns: 24px minmax(130px, 1.4fr) 58px 40px 42px 52px 62px 72px 86px 60px 40px; gap: 4px; }
-  .c-band { display: block !important; }
-  .c-band { white-space: nowrap; }
+  .c-band { display: block !important; white-space: nowrap; }
 }
 @media (min-width: 1240px) {
   .head, .row { grid-template-columns: 28px minmax(170px, 1.6fr) 72px 50px 52px 64px 74px 82px 96px 72px 44px; gap: 5px; }
