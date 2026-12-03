@@ -18,7 +18,7 @@ node main.ts --input input/snapshot.json
 ## The model
 
     implied value = TVL x fitted multiple x launch odds
-    multiple      = 0.171 x (TVL / $100M)^-1.08   x category offset
+    multiple      = 0.216 x (TVL / $100M)^-1.11   x chain count^-0.36  x category offset
     launch odds   = 1 - S(a + 24 months) / S(a)
 
 The snapshot prices 119 protocols whose token already trades. Each reports what a dollar of its TVL is
@@ -33,10 +33,14 @@ walk-forward that fits the protocols that listed first and tests the 26 that lis
 | --- | --- | --- | --- |
 | flat median multiple | 4.88x | 4.88x | the baseline |
 | + size curve in TVL | 3.24x | 2.71x | kept whole |
-| + seven-day momentum | 3.24x | 2.98x | kept in the formula; its coefficient is +0.003 ± 0.343 |
-| + category offset | 3.25x | 2.88x | kept at 46% weight |
-| + age in the multiple | 3.57x | 2.94x | left out |
-| + chain count | 3.32x | 2.84x | left out |
+| + seven-day momentum | 3.24x | 2.98x | kept in the formula; its coefficient is +0.045 ± 0.314 |
+| + category offset | 3.05x | 2.76x | kept whole; the offsets are the median residual of their own live protocols, capped at a factor of two |
+| the same offsets, shrunk toward zero | 3.12x | 3.11x | measured and left out: it is worse on both tests |
+| + age in the multiple | 3.39x | 2.81x | left out |
+| + chain count | 2.85x | 2.59x | kept whole |
+
+The model as it ships is off by 2.85x held out and 2.59x forward, against 4.88x for a flat multiple;
+the number on the page's cover is that error, not the best row of the table.
 
 Age is not left out of the value; it is left out of the *multiple*. It is the whole signal in the launch
 odds, where a Weibull curve fitted to the snapshot's age profile beats the flat base rate on Brier score
