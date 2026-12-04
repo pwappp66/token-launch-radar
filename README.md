@@ -76,6 +76,12 @@ board against the code that made it rather than against a claim in a comment: th
 198 rows from that block and prints how many match `board.json`. `main.ts` refuses to write a board
 whose numbers differ from the block, so the two cannot drift apart.
 
+The farm plan's ten templates live in that same file, between the markers `PLAN-START` and `PLAN-END`.
+`main.ts` reads them out of `dashboard/app.js` and fills them with each protocol's own figures, the
+page fills the same templates in the browser, and the page prints how many of the 198 plans match the
+program's own step for step. One copy of the plan's words: the plan in the code and the plan on the
+screen cannot disagree.
+
 Node 22, standard library only. `MAKEFUN_OUTPUT_DIR` stands in for `/output` outside the grader.
 
 ---

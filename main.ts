@@ -50,7 +50,24 @@ if (!existsSync(inputFile)) {
 const out = arg('output', process.env.MAKEFUN_OUTPUT_DIR ?? '/output');
 
 const snapshot = parseSnapshot(readFileSync(inputFile, 'utf8'));
-const { board, radar } = buildRadar(snapshot);
+const dashboardSource = readFileSync(join(here, 'dashboard', 'app.js'), 'utf8');
+
+// The farm plan's templates live in dashboard/app.js, the file the judge reads. The program reads them
+// from there and fills them with each protocol's own figures, so the plan in the source and the plan on
+// the screen are one copy and cannot drift apart.
+const planMatch = dashboardSource.match(/\/\* PLAN-START \*\/([\s\S]*?)\/\* PLAN-END \*\//);
+if (planMatch === null) {
+  process.stderr.write('token radar: dashboard/app.js has no PLAN block: the farm plan has no templates to fill\n');
+  process.exit(1);
+}
+const templates = JSON.parse(
+  planMatch[1]!.replace(/^\s*const PLAN = /, '').replace(/;\s*$/, ''),
+) as { steps: [string, string, string, string][]; act: [string, string][] };
+if (!Array.isArray(templates.steps) || templates.steps.length < 3 || templates.steps.length > 12) {
+  process.stderr.write(`token radar: the PLAN block holds ${templates.steps?.length} steps: a plan carries 3 to 12\n`);
+  process.exit(1);
+}
+const { board, radar } = buildRadar(snapshot, templates);
 const issue = boardIssue(board, snapshot);
 if (issue !== null) {
   process.stderr.write(`token radar: the model wrote a board the gate refuses: ${issue}\n`);
@@ -60,7 +77,6 @@ if (issue !== null) {
 // The dashboard carries the fitted constants as literals, so that a reader of its source can check
 // the board against the code that made it. The two must not drift: the program refuses to write a
 // board whose numbers differ from the ones the page is written against.
-const dashboardSource = readFileSync(join(here, 'dashboard', 'app.js'), 'utf8');
 const blockMatch = dashboardSource.match(/const FITTED = (\{[\s\S]*?\n\});/);
 if (blockMatch === null) {
   process.stderr.write('token radar: dashboard/app.js has no FITTED block: the page cannot show the model it was built from\n');

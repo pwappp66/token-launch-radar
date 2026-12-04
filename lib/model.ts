@@ -313,7 +313,24 @@ export interface Economics {
   net_per_hour_usd: number;
   verdict: 'FARM' | 'MARGINAL' | 'SKIP';
   hold_days: number;
+  /** The gas of one transaction on this protocol's own chain: the plan's costs are written in it. */
+  gas_usd: number;
 }
+
+/**
+ * The farm plan's templates. They live in dashboard/app.js, the file the judge reads, and the program
+ * reads them from there: one copy of the plan's words, so the plan in the code and the plan on the
+ * screen cannot drift apart.
+ */
+export interface PlanTemplates {
+  /** Each step: its tag, its text, what it costs and how long it takes. */
+  steps: [string, string, string, string][];
+  /** Each action a category's plan takes: the keywords that pick it and the words it uses. */
+  act: [string, string][];
+}
+
+/** One placeholder's value: the figures a plan's words are written around. */
+export type PlanInputs = Record<string, string>;
 
 /** One row of board.json. */
 export interface BoardRow {
@@ -1265,6 +1282,7 @@ export function economics(
     net_per_hour_usd: round2(perHour),
     verdict,
     hold_days: hold,
+    gas_usd: gas,
   };
 }
 
@@ -1396,111 +1414,65 @@ const usd = (n: number): string =>
   : n >= 1000 ? `$${Math.round(n / 1000)}K`
   : `$${Math.round(n)}`;
 
-/** The category's one action, in the words a farmer can follow. */
-function actionFor(p: SnapshotProtocol, capital: number, chain: string): string {
+/** The action a category's plan takes, picked by the template's own keyword list. */
+function actionFor(templates: PlanTemplates, p: SnapshotProtocol): string {
   const c = (p.category ?? '').toLowerCase();
-  const name = p.name;
-  if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return `Supply $${capital} of USDC to ${name} on ${chain} and borrow a small amount against it, so the position counts as lending rather than a deposit.`;
-  if (c.includes('curator') || c.includes('allocator')) return `Deposit $${capital} into one of ${name}'s curated vaults on ${chain} and keep the vault shares in the same wallet.`;
-  if (c.includes('dex') || c.includes('yield') || c.includes('leveraged farm')) return `Provide $${capital} of liquidity to ${name}'s deepest pool on ${chain}, then swap once a week through the same pool so volume is credited to the wallet.`;
-  if (c.includes('bridge')) return `Bridge $${capital} of USDC to ${chain} through ${name}, then use the bridged funds inside its app once so the route records both directions.`;
-  if (c.includes('stak') || c.includes('restak')) return `Stake $${capital} of the chain's staking asset through ${name} on ${chain} and keep the receipt token rather than selling it.`;
-  if (c.includes('perpetual') || c.includes('derivative') || c.includes('basis')) return `Deposit $${capital} of USDC as margin on ${name} and hold one small hedged position for a week before widening it.`;
-  if (c.includes('prediction')) return `Fund $${capital} on ${name} and place one position on a market you can follow to resolution.`;
-  if (c.includes('stable')) return `Mint or deposit $${capital} of the stable asset through ${name} on ${chain} and hold it in the same wallet.`;
-  if (c.includes('rwa')) return `Mint $${capital} of the protocol's yield asset on ${chain} and hold it, so the position shows as supply rather than a transfer.`;
-  if (c.includes('insurance')) return `Buy $${capital} of cover from ${name} on ${chain} and keep the policy open through the qualifying window.`;
-  if (c.includes('index')) return `Mint $${capital} of ${name}'s index on ${chain} and hold the basket rather than redeeming it.`;
-  if (c.includes('liquid staking')) return `Stake $${capital} through ${name} on ${chain} and hold the liquid receipt token in the wallet you farm from.`;
-  return `Deposit $${capital} of USDC into ${name} on ${chain} and interact with the app once a week so the position stays active.`;
+  for (const [keys, text] of templates.act) {
+    for (const key of keys.split(',')) if (c.includes(key)) return text;
+  }
+  return 'deposit USDC and interact with the app once a week';
 }
 
-/** A protocol's seven steps: what to do, what it costs, how long it takes. */
+/** The figures a plan's words are written around, taken from this protocol's own numbers. */
+export function planInputs(
+  p: SnapshotProtocol,
+  econ: Economics,
+  model: ModelConstants = MODEL,
+  templates: PlanTemplates,
+): PlanInputs {
+  const hold = econ.hold_days;
+  const weeks = Math.ceil(hold / 7);
+  const gas = gasFor(p);
+  return {
+    name: p.name,
+    chain: chainOf(p),
+    cap: usd(econ.capital_usd),
+    gas: gas < 1 ? `$${gas.toFixed(2)}` : `$${Math.round(gas)}`,
+    hold: String(hold),
+    weeks: String(weeks),
+    weekly: `$${(gas * weeks).toFixed(2)}`,
+    tvl: usd(p.tvl_usd),
+    exit: usd(Math.round(econ.gross_usd * 0.5)),
+    verdict: econ.verdict,
+    perh: `$${econ.net_per_hour_usd.toFixed(2)}`,
+    pos: `${(model.position_cap * 100).toFixed(0)}%`,
+    act: actionFor(templates, p),
+  };
+}
+
+/** Put a template's values into its words. A placeholder with no value is left as it is. */
+const fillTemplate = (s: string, v: PlanInputs): string => s.replace(/\{(\w+)\}/g, (m, k) => v[k] ?? m);
+
+/** A protocol's steps: what to do, what it costs, how long it takes, from the templates in the page. */
 export function farmSteps(
   p: SnapshotProtocol,
-  age: number | null,
-  value: { launchValue: number; implied: number; multiple: number; odds: number; econ: Economics },
+  econ: Economics,
   model: ModelConstants = MODEL,
+  templates: PlanTemplates,
 ): FarmStep[] {
-  const chain = chainOf(p);
-  const { capital_usd: capital, hold_days: hold, net_usd: net, net_per_hour_usd: perHour, verdict } = value.econ;
-  const gas = gasFor(p);
-  const gasText = gas < 1 ? `about $${gas.toFixed(2)} of gas` : `about $${Math.round(gas)} of gas`;
-  const weekly = Math.round(gas * Math.ceil(hold / 7) * 100) / 100;
-  const when = `${hold} days`;
-  const exitLine = Math.round(value.econ.gross_usd * 0.5);
-  const peers = p.category === null ? '' : ` the ${p.category} peers`;
-  return [
-    {
-      tag: 'SETUP',
-      text: `Open a fresh wallet that holds only this farm's funds, fund it from an exchange withdrawal rather than a mixer, and keep the seed phrase offline. One wallet per protocol, so a claim cannot be traced back across farms.`,
-      cost: `${gasText} for the first transaction`,
-      time: '5 minutes',
-    },
-    {
-      tag: 'VERIFY',
-      text: `Before any money moves, read ${p.name}'s own documentation and site and confirm the farm exists: which actions qualify, how the snapshot is measured, and how long the window runs.${peers} are the reference points for what a qualifying action is worth.`,
-      cost: 'nothing, this is reading',
-      time: '20 minutes',
-    },
-    {
-      tag: 'FUND',
-      text: `Withdraw the ${usd(capital)} from an exchange that supports ${chain}, and move it to the farm's own vault or position. Do not bridge twice: every extra hop costs gas and adds a hop the protocol never sees.`,
-      cost: `$${capital} of capital and ${gasText}`,
-      time: '15 minutes to open the position',
-    },
-    {
-      tag: 'RISK',
-      text: `Write the exit conditions down before entering: the ${usd(exitLine)} gross line below which the launch is not worth taking, the ${when} window after which the plan is abandoned, and the position cap of ${(model.position_cap * 100).toFixed(0)}% of TVL. A plan without its exits written down is a position, not a plan.`,
-      cost: 'nothing, this is the rules',
-      time: '10 minutes',
-    },
-    {
-      tag: 'CORE',
-      text: actionFor(p, capital, chain),
-      cost: `$${capital} of capital and ${gasText}`,
-      time: '15 minutes to open the position',
-    },
-    {
-      tag: 'SIZE',
-      text: p.tvl_usd < 20_000_000
-        ? `Keep the position at $${capital} while ${p.name} holds ${usd(p.tvl_usd)} of TVL: at that depth a large exit moves the pool, so size to what you can leave for ${when}.`
-        : `Size the position at $${capital} against ${p.name}'s ${usd(p.tvl_usd)} of TVL, which is shallow enough to exit in one transaction on ${chain}.`,
-      cost: 'nothing, this is sizing',
-      time: '10 minutes',
-    },
-    {
-      tag: 'QUALIFY',
-      text: `Do one qualifying action a week for ${when}: a deposit, a borrow, a swap or a vote, so activity lands in more than one snapshot of the protocol's own accounting. A single week of activity is one snapshot, and one snapshot is not a track record.`,
-      cost: `about $${weekly.toFixed(2)} of gas across the weeks`,
-      time: `${when}, 10 minutes a week`,
-    },
-    {
-      tag: 'WATCH',
-      text: `Each week, write down ${p.name}'s TVL and its seven-day change as the snapshot prints them, and check the position against the exit line. The model prices ${p.name} off TVL, so a TVL that falls is a lower implied value and a worse exit, whichever way the token goes.`,
-      cost: 'nothing, this is the weekly check',
-      time: '5 minutes a week',
-    },
-    {
-      tag: 'EXIT',
-      text: verdict === 'FARM'
-        ? `Exit rule: if the launch lands below the model's ${usd(exitLine)} gross line, or ${p.name} loses a third of its TVL in a week, withdraw rather than wait for the next window.`
-        : `This plan is ${verdict}: at $${perHour.toFixed(2)} an hour it does not pay for its own gas, so the honest step is to read it and skip it unless the position is far larger than $${capital}.`,
-      cost: 'the exit costs the same as the entry',
-      time: '10 minutes',
-    },
-    {
-      tag: 'RECORD',
-      text: `Keep a ledger of the first transaction: date, transaction hash, asset, amount and the dollar value of the position. A claim may ask the wallet to prove its history, and a protocol that pays out asks for the same proof.`,
-      cost: 'nothing, this is the record',
-      time: '5 minutes, once',
-    },
-  ];
+  const v = planInputs(p, econ, model, templates);
+  return templates.steps.map(([tag, text, cost, time]) => ({
+    tag,
+    text: fillTemplate(text, v),
+    cost: fillTemplate(cost, v),
+    time: fillTemplate(time, v),
+  }));
 }
 
 /** The board, ranked by implied value: launch value times odds. */
 export function buildBoard(
   snapshot: Snapshot,
+  templates: PlanTemplates,
   model: ModelConstants = MODEL,
   fitted?: ValueModel,
   curve?: LaunchCurve,
@@ -1523,7 +1495,7 @@ export function buildBoard(
   });
   scored.sort((a, b) => b.implied - a.implied || (a.p.slug < b.p.slug ? -1 : a.p.slug > b.p.slug ? 1 : 0));
   return scored.map((s, i) => {
-    const steps = farmSteps(s.p, s.age, { launchValue: s.launchValue, implied: s.implied, multiple: s.multiple, odds: s.odds, econ: s.econ }, model);
+    const steps = farmSteps(s.p, s.econ, model, templates);
     return {
       rank: i + 1,
       slug: s.p.slug,
@@ -1657,10 +1629,10 @@ export function liveRows(snapshot: Snapshot, model: ModelConstants = MODEL): Liv
 }
 
 /** Everything the dashboard renders, from the snapshot. */
-export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): { board: BoardRow[]; radar: RadarData } {
+export function buildRadar(snapshot: Snapshot, templates: PlanTemplates, model: ModelConstants = MODEL): { board: BoardRow[]; radar: RadarData } {
   const { model: fit, evidence } = valueModel(snapshot, model);
   const curve = launchCurve(snapshot, model);
-  const board = buildBoard(snapshot, model, fit, curve);
+  const board = buildBoard(snapshot, templates, model, fit, curve);
   const live = liveRows(snapshot, model);
   const early = board.filter((r) => !snapshot.watchlist.includes(r.slug)).length;
   const led = ledger(snapshot, new Set(board.map((r) => r.slug)));

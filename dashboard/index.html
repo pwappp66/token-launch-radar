@@ -4,17 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Token Radar — pre-token protocols, priced from the snapshot's own record</title>
-<!--
-  Token Radar. The board's number comes from the sealed snapshot, not from a list of names:
-  implied value = TVL x fitted multiple x launch odds. app.js carries the fitted numbers as literals
-  and the page re-derives all 198 rows from them. Static page, no network.
--->
+<!-- implied value = TVL x fitted multiple x launch odds, from the sealed snapshot. app.js carries the
+     fitted numbers and the plan's templates as literals. Static page, no network. -->
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<main id="app" aria-live="polite">
-  <noscript>This page renders from data.js beside it, a static script the program writes. No network call.</noscript>
-</main>
+<main id="app" aria-live="polite"></main>
 <script src="../data.js"></script>
 <script src="app.js"></script>
 </body>
