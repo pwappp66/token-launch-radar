@@ -1,0 +1,3 @@
+# The dossier prints the dashboard source byte for byte, and that source has to fit
+# its cap on every machine that builds it. Pin the checkout to LF: same bytes everywhere.
+* text=auto eol=lf

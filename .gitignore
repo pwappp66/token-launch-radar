@@ -3,6 +3,7 @@
 # file, kit copy, build output or key material can ever be committed.
 /*
 !/.gitignore
+!/.gitattributes
 !/main.ts
 !/README.md
 !/LICENSE
