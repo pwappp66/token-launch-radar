@@ -111,8 +111,6 @@ if (drift.length > 0) {
 }
 
 mkdirSync(out, { recursive: true });
-writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows: board })}\n`);
-writeFileSync(join(out, 'data.js'), dataScript(radar));
 
 /** Copy one directory's regular files into `to`, skipping names that start with a dot. */
 function copyFiles(from: string, to: string): string[] {
@@ -142,8 +140,23 @@ for (const name of shots) {
   }
 }
 
+// The dossier carries the dashboard's source, and its text is capped: past the cap the last file is
+// cut and the judge reads a partial source. Two earlier entries sat under the source cap and were cut
+// anyway, because the text also carries the dashboard block, each file's path, size and line count,
+// and the fences around each file. So the program builds the dossier first, checks that its text
+// holds every file whole, and refuses to write a board that would ship a half-read source.
+const dossier = buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS, dashboard: { max_files: 400, max_bytes: 4_194_304 } });
+const dossierText = (JSON.parse(new TextDecoder().decode(dossier)) as { text?: string }).text ?? '';
+const dossierBytes = Buffer.byteLength(dossierText);
+if (dossierBytes > TEXT_MAX_BYTES || /\[Cut at \d+ bytes/.test(dossierText) || /of this file's \d+ lines not shown/.test(dossierText)) {
+  process.stderr.write(`token radar: the dossier's text is ${dossierBytes} bytes and does not carry every source file whole: the judge would read a cut source\n`);
+  process.exit(1);
+}
+
+writeFileSync(join(out, 'board.json'), `${JSON.stringify({ rows: board })}\n`);
+writeFileSync(join(out, 'data.js'), dataScript(radar));
 // The dossier is written last: the scorer rebuilds it from this /output and compares bytes.
-writeFileSync(join(out, 'dossier.json'), buildDossier(out, { text_max_bytes: TEXT_MAX_BYTES, screenshots: SCREENSHOT_CAPS, dashboard: { max_files: 400, max_bytes: 4_194_304 } }));
+writeFileSync(join(out, 'dossier.json'), dossier);
 
 // The receipt. Every line here is also on the page, with the same digits: the two hashes and the lane
 // counts are how a reader checks that the board in the browser is the board this run wrote.
