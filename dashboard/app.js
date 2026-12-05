@@ -115,6 +115,10 @@ const usd = (n) => (n === null || n === undefined || !Number.isFinite(n) ? '—'
 const pct = (x, d = 0) => `${(x * 100).toFixed(d)}%`;
 const signed = (x, d = 1) => `${x > 0 ? '+' : ''}${x.toFixed(d)}%`;
 const h = (n) => (n >= 1000 ? `${(n / 1e3).toFixed(1)}K` : `${n}`);
+// The names the formula panel and the cover use for the fitted terms.
+const TERM_NAMES = { tvl: 'size', growth: 'momentum', age: 'age', chains: 'chains' };
+// A multiple, with the precision it needs: a token trading at 0.03% of its TVL must not print as 0.00.
+const mult = (x) => `${(x < 0.01 ? x.toFixed(4) : x.toFixed(2))}×`;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const monthStamp = (iso) => (iso ? iso.slice(0, 10) : '—');
@@ -284,12 +288,11 @@ const header = () => {
 /* ---------- the model, in one line ---------- */
 
 const termLines = () => {
-  const names = { tvl: 'size', growth: 'momentum', age: 'age', chains: 'chains' };
   return D.fit.terms.map((t, i) => {
     const b = D.fit.beta[i + 1];
     const se = D.fit.se[i + 1];
     const tstat = se ? b / se : 0;
-    return `<span class="term"><b>${esc(names[t] ?? t)}</b> ${b >= 0 ? '+' : '−'}${Math.abs(b).toFixed(3)} ± ${se.toFixed(3)} <em>(t ${tstat >= 0 ? '+' : '−'}${Math.abs(tstat).toFixed(1)})</em></span>`;
+    return `<span class="term"><b>${esc(TERM_NAMES[t] ?? t)}</b> ${b >= 0 ? '+' : '−'}${Math.abs(b).toFixed(3)} ± ${se.toFixed(3)} <em>(t ${tstat >= 0 ? '+' : '−'}${Math.abs(tstat).toFixed(1)})</em></span>`;
   }).join('');
 };
 
@@ -313,12 +316,11 @@ const formula = () => {
 const claims = () => {
   const shipped = [...D.evidence].reverse().find((t) => t.kept) ?? D.evidence[0];
   const flat = D.evidence[0];
-  const dropped = D.evidence.filter((t) => !t.kept).map((t) => t.key);
   return `<section class="claims">
     ${claim('Held-out error', `${shipped.walk_miss.toFixed(2)}×`, `walk-forward, the model as it ships, against ${flat.walk_miss.toFixed(2)}× flat on ${shipped.walk_n} later protocols`, 'ok')}
     ${claim('Is the range honest?', `${D.band_check.observed}%`, `inside P25–P75 on ${D.band_check.n} protocols it never saw, stated 50%`, 'ok')}
     ${claim('Launch odds', `Brier ${D.curve.brier.toFixed(3)}`, `flat base rate ${D.curve.brier_base.toFixed(3)} over ${D.curve.n} protocols`, 'ok')}
-    ${claim('Terms kept', `${D.fit.terms.length} of ${D.evidence.length - 1}`, `plus offsets ${D.fit.offset_weight >= 1 ? 'at full strength' : `at ${Math.round(D.fit.offset_weight * 100)}%`}; ${dropped.join(', ')} left out`)}
+    ${claim('Terms kept', `${D.fit.terms.length} of ${D.evidence.length - 1}`, `${D.fit.terms.map((t) => TERM_NAMES[t] ?? t).join(', ')}; offsets ${D.fit.offset_weight >= 1 ? 'at full strength' : `at ${Math.round(D.fit.offset_weight * 100)}%`}; age is in the odds`)}
     ${claim('Worth farming', `${D.farm_count} of ${D.board_size}`, `at ${(state.plan * 100).toFixed(2)}% of TVL, a ${(state.drop * 100).toFixed(0)}% drop`, 'warn')}
     ${claim('Watchlist ranked', `${D.watchlist_size} / ${D.watchlist_size}`, `plus ${D.early_size} early rows the house\u2019s rule keeps below the floor`, 'ok')}
   </section>`;
@@ -563,9 +565,9 @@ function peersTable(r) {
       <td>${esc(p.name)}</td>
       <td class="faint">${esc(p.category ?? '—')}</td>
       <td class="r">${usd(p.tvl_usd)}</td>
-      <td class="r">${p.ratio.toFixed(2)}×</td>
-      <td class="r">${p.predicted_ratio.toFixed(2)}×</td>
-      <td class="r ${cls}">${factor.toFixed(2)}×</td>
+      <td class="r">${mult(p.ratio)}</td>
+      <td class="r">${mult(p.predicted_ratio)}</td>
+      <td class="r ${cls}">${mult(factor)}</td>
     </tr>`;
   }).join('');
   return `<table class="grid peers">
